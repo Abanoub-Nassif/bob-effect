@@ -847,8 +847,7 @@ fn effects_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let cat = EFX_CAT.lock().map(|g| g.clone()).unwrap_or_default();
     let sr = Rect::from_min_size(pos2(r.min.x + 14.0, r.min.y + 8.0), vec2(r.width() - 28.0, 40.0));
     ui.painter().rect_filled(sr, 20.0, p.card);
-    let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(false).desired_width(sr.width() - 28.0));
-    te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, a11y("Search effects")));
+    let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(egui::Frame::NONE).desired_width(sr.width() - 28.0));
     if let Ok(mut g) = EFX_Q.lock() {
         *g = q.clone();
     }
