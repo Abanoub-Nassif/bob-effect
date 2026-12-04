@@ -1212,6 +1212,126 @@ fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
+// ------------------------------------------------------------------------ Text (Nova design)
+
+const TEXT_SWATCHES: [(&str, [u8; 3]); 6] = [
+    ("White", [255, 255, 255]),
+    ("Black", [16, 16, 18]),
+    ("Blue", [58, 150, 255]),
+    ("Red", [255, 92, 92]),
+    ("Yellow", [255, 205, 84]),
+    ("Green", [86, 208, 130]),
+];
+
+fn text_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let ctx = ui.ctx().clone();
+    let Some(lid) = app.session.state.selected_layers.first().map(|l| l.0) else {
+        ui.painter().text(r.center_top() + vec2(0.0, 28.0), Align2::CENTER_TOP, "Select a text layer", font(14.0), p.dim);
+        ui.painter().text(r.center_top() + vec2(0.0, 52.0), Align2::CENTER_TOP, "Add one from the Add menu or the Effects tab", font(12.0), p.dim);
+        return;
+    };
+    let mut doc: Option<effectcraft_engine::keyframe::TextDoc> = None;
+    if let Some(layer) = app.session.active_comp().and_then(|c| c.layer(lid))
+        && let Some(pr) = layer.props.prop("text/sourceText")
+    {
+        doc = pr.value.as_text().cloned();
+    }
+    let Some(doc) = doc else {
+        ui.painter().text(r.center_top() + vec2(0.0, 28.0), Align2::CENTER_TOP, "This layer has no text", font(14.0), p.dim);
+        ui.painter().text(r.center_top() + vec2(0.0, 52.0), Align2::CENTER_TOP, "Pick a text layer to style it", font(12.0), p.dim);
+        return;
+    };
+    let buf_id = egui::Id::new(("nova-text-buf", lid));
+    let mut buf: String = ctx.data(|d| d.get_temp::<String>(buf_id)).unwrap_or_else(|| doc.text.clone());
+    if buf != doc.text && !ctx.memory(|m| m.has_focus(buf_id)) {
+        buf = doc.text.clone();
+    }
+    let mut edits: Vec<serde_json::Value> = Vec::new();
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("nova-text-ctl"));
+    child.set_clip_rect(r.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = ui.available_width() - 28.0;
+        let x = ui.cursor().min.x + 14.0;
+        let (fr, _) = ui.allocate_exact_size(vec2(w, 108.0), Sense::hover());
+        ui.add_space(8.0);
+        let fr = Rect::from_min_size(pos2(x, fr.min.y), fr.size());
+        ui.painter().rect_filled(fr, 14.0, p.card);
+        let mut te = egui::TextEdit::multiline(&mut buf).id(buf_id).hint_text("Your text").frame(egui::Frame::NONE).desired_width(fr.width() - 24.0).desired_rows(3).text_color(p.text);
+        let resp = ui.put(fr.shrink2(vec2(12.0, 10.0)), te);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, a11y("Text content")));
+        if resp.changed() {
+            edits.push(json!({"text": buf.clone(), "merge": "nova-text"}));
+        }
+        ctx.data_mut(|d| d.insert_temp(buf_id, buf.clone()));
+
+        let (sr, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
+        ui.add_space(8.0);
+        let sr = Rect::from_min_size(pos2(x, sr.min.y), sr.size());
+        let frac = ((doc.size - 4.0) / 296.0) as f32;
+        if let Some(f) = big_slider(ui, "nova-text-size", sr, "Size", &format!("{:.0}", doc.size), frac, p) {
+            edits.push(json!({"size": (4.0 + (f as f64) * 296.0).round(), "merge": "nova-size"}));
+        }
+
+        let (cr, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
+        ui.add_space(8.0);
+        let cr = Rect::from_min_size(pos2(x, cr.min.y), cr.size());
+        ui.painter().rect_filled(cr, 14.0, p.card);
+        ui.painter().text(pos2(cr.min.x + 14.0, cr.center().y), Align2::LEFT_CENTER, "Colour", font(13.5), p.text);
+        let sw = 30.0;
+        let gap = 8.0;
+        let total = 6.0 * sw + 5.0 * gap;
+        let sx0 = cr.max.x - 14.0 - total;
+        for (i, (name, rgb)) in TEXT_SWATCHES.iter().enumerate() {
+            let sr2 = Rect::from_min_size(pos2(sx0 + i as f32 * (sw + gap), cr.center().y - sw / 2.0), vec2(sw, sw));
+            let on = ((doc.fill[0] * 255.0) - rgb[0] as f32).abs() < 6.0 && ((doc.fill[1] * 255.0) - rgb[1] as f32).abs() < 6.0 && ((doc.fill[2] * 255.0) - rgb[2] as f32).abs() < 6.0;
+            let resp = ui.interact(sr2, egui::Id::new(("nova-sw", name)), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Text colour: {name}"))));
+            ui.painter().circle_filled(sr2.center(), sw / 2.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+            if on {
+                ui.painter().circle_stroke(sr2.center(), sw / 2.0 + 2.0, egui::Stroke::new(2.0, p.accent));
+            }
+            if resp.clicked() {
+                edits.push(json!({"fill": format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]), "merge": "nova-fill"}));
+            }
+        }
+
+        let (ar, _) = ui.allocate_exact_size(vec2(w, 50.0), Sense::hover());
+        ui.add_space(8.0);
+        let ar = Rect::from_min_size(pos2(x, ar.min.y), ar.size());
+        ui.painter().rect_filled(ar, 14.0, p.card);
+        ui.painter().text(pos2(ar.min.x + 14.0, ar.center().y), Align2::LEFT_CENTER, "Align", font(13.5), p.text);
+        let names = [("Left", effectcraft_engine::keyframe::Justify::Left), ("Centre", effectcraft_engine::keyframe::Justify::Center), ("Right", effectcraft_engine::keyframe::Justify::Right)];
+        let pw = 66.0;
+        let px0 = ar.max.x - 14.0 - 3.0 * pw - 12.0;
+        for (i, (label, j)) in names.iter().enumerate() {
+            let pr = Rect::from_min_size(pos2(px0 + i as f32 * (pw + 6.0), ar.center().y - 14.0), vec2(pw, 28.0));
+            if tap(ui, &format!("nova-just{i}"), pr, label, doc.justify == *j, p, 12.0) {
+                edits.push(json!({"justify": j.key()}));
+            }
+        }
+
+        let (er, _) = ui.allocate_exact_size(vec2(w, 50.0), Sense::hover());
+        ui.add_space(8.0);
+        let er = Rect::from_min_size(pos2(x, er.min.y), er.size());
+        if tap_card(ui, "nova-text-edit", er, "Edit text on the canvas", p.card, "Edit text on the canvas", "Type with the keyboard on the viewer", p) {
+            edits.push(json!({"__edit": true}));
+        }
+        ui.add_space(14.0);
+    });
+    for e in edits {
+        let edit = e.get("__edit").and_then(|v| v.as_bool()).unwrap_or(false);
+        let cmd = if edit { "text.edit" } else { "layer.setText" };
+        let mut params = e;
+        if let Some(o) = params.as_object_mut() {
+            o.remove("__edit");
+            o.insert("layer".into(), json!(lid));
+        }
+        if let Err(err) = crate::menus::invoke(app, &ctx, cmd, params) {
+            app.ui.status = err;
+        }
+    }
+}
+
 fn edit_tabs(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
     let p = pal(app);
     let labels = ["Properties", "Effect controls", "Text"];
@@ -1235,7 +1355,10 @@ fn edit_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
             let p = pal(app);
             fx_controls(app, ui, r, &p);
         }
-        _ => panel(app, ui, PanelKind::Character, r),
+        _ => {
+            let p = pal(app);
+            text_tab(app, ui, r, &p);
+        }
     }
 }
 
@@ -1557,6 +1680,9 @@ mod nova_shell {
         click(&mut hz, "Effect controls");
         shot(&mut hz, &format!("{tag}-edit-fx"));
         assert!(hz.query_by_label("nova:fx").is_some(), "Effect controls did not list the applied effect");
+        click(&mut hz, "Text");
+        assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text tab did not open");
+        shot(&mut hz, &format!("{tag}-edit-text"));
         click(&mut hz, "Properties");
         hz.state_mut().ui.status.clear();
         click(&mut hz, "Preview");
