@@ -1440,8 +1440,9 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let w = if two { (tw - 12.0) / 2.0 } else { tw };
     let x0 = body.center().x - tw / 2.0;
     let y0 = body.min.y + if two { 8.0 } else { 14.0 };
-    let rh = if two { 46.0 } else { 66.0 };
-    let step = if two { 54.0 } else { 76.0 };
+    // The seven rows always fit the panel, however short the phone or tall the tablet.
+    let step = if two { 54.0 } else { ((body.height() - 28.0) / 7.0).clamp(46.0, 76.0) };
+    let rh = if two { 46.0 } else { (step - 10.0).max(38.0) };
     let rows: [(&str, &str, &str, Ic, &str); 7] = [
         ("Save project", "file.save", "Save to this device", Ic::Save, "file.save"),
         ("Open project", "file.open", "Open a saved project", Ic::Open, "file.open"),
