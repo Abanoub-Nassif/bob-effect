@@ -38,4 +38,5 @@ frame = ui / "app" / "frame.rs"
 edit(frame, "        if self.ui.show_menu_bar {\n", "        let nova_shell = crate::mobile::active(full);\n        if self.ui.show_menu_bar && !nova_shell {\n")
 edit(frame, "        header::show(self, ui, header);\n", "        if !nova_shell {\n            header::show(self, ui, header);\n        }\n")
 edit(frame, "        self.dock_area(ui, body);\n", "        if nova_shell {\n            crate::mobile::show(self, ui, full);\n        } else {\n            self.dock_area(ui, body);\n        }\n")
+edit(frame, "egui::pos2(full.min.x + 16.0, full.max.y - 44.0 - lift)", "egui::pos2(full.min.x + 16.0, full.max.y - 44.0 - lift - crate::mobile::toast_lift(full))")
 print("Nova Motion: touch shell installed")

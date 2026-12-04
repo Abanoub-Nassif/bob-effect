@@ -78,6 +78,11 @@ fn look_for(full: Rect) -> Look {
     }
 }
 
+/// How far to lift the bottom-left message so it does not cover the bottom bar (phones).
+pub fn toast_lift(full: Rect) -> f32 {
+    if look_for(full) == Look::Phone { 72.0 } else { 0.0 }
+}
+
 /// Whether the touch shell replaces the desktop workspace for a window of this size.
 pub fn active(full: Rect) -> bool {
     look_for(full) != Look::Desktop
@@ -847,7 +852,7 @@ fn effects_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let cat: String = ctx0.data(|d| d.get_temp::<String>(cid)).unwrap_or_default();
     let sr = Rect::from_min_size(pos2(r.min.x + 14.0, r.min.y + 8.0), vec2(r.width() - 28.0, 40.0));
     ui.painter().rect_filled(sr, 20.0, p.card);
-    let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(egui::Frame::NONE).desired_width(sr.width() - 28.0));
+    let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(egui::Frame::NONE).vertical_align(egui::Align::Center).desired_width(sr.width() - 28.0));
     ctx0.data_mut(|d| d.insert_temp(qid, q.clone()));
     let area = Rect::from_min_max(pos2(r.min.x + 14.0, sr.max.y + 8.0), pos2(r.max.x - 14.0, r.max.y));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-fx-scroll"));
