@@ -1077,7 +1077,7 @@ fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     };
     let (cw, ch) = app.session.active_comp().map(|c| (c.width as f64, c.height as f64)).unwrap_or((1920.0, 1080.0));
     let mut fx: Vec<FxE> = Vec::new();
-    if let Some(layer) = app.session.active_comp().and_then(|c| c.layer(lid))
+    if let Some(layer) = app.session.active_comp().and_then(|c| c.layer(effectcraft_engine::project::LayerId(lid)))
         && let Some(g) = layer.effects()
     {
         for e in g.groups() {
@@ -1231,7 +1231,7 @@ fn text_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         return;
     };
     let mut doc: Option<effectcraft_engine::keyframe::TextDoc> = None;
-    if let Some(layer) = app.session.active_comp().and_then(|c| c.layer(lid))
+    if let Some(layer) = app.session.active_comp().and_then(|c| c.layer(effectcraft_engine::project::LayerId(lid)))
         && let Some(pr) = layer.props.prop("text/sourceText")
     {
         doc = pr.value.as_text().cloned();
@@ -1258,7 +1258,7 @@ fn text_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ui.painter().rect_filled(fr, 14.0, p.card);
         let mut te = egui::TextEdit::multiline(&mut buf).id(buf_id).hint_text("Your text").frame(egui::Frame::NONE).desired_width(fr.width() - 24.0).desired_rows(3).text_color(p.text);
         let resp = ui.put(fr.shrink2(vec2(12.0, 10.0)), te);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, a11y("Text content")));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::MultilineTextInput, true, a11y("Text content")));
         if resp.changed() {
             edits.push(json!({"text": buf.clone(), "merge": "nova-text"}));
         }
