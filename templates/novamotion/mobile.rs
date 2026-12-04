@@ -38,6 +38,7 @@ const P_MORE: u8 = 5;
 const P_SETTINGS: u8 = 6;
 const P_UPDATES: u8 = 7;
 const P_ABOUT: u8 = 8;
+const P_EXPORT: u8 = 9;
 
 /// The orientation the user chose in Settings (0 auto, 1 landscape, 2 portrait). The Android
 /// launcher reads it to lock the screen.
@@ -360,6 +361,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
             P_SETTINGS => settings_page(app, ui, body, &p),
             P_UPDATES => updates_page(app, ui, body, &p),
             P_ABOUT => about_page(app, ui, body, &p),
+            P_EXPORT => export_page(app, ui, body, &p),
             P_MORE => workspace(app, ui, body, page, look),
             _ => workspace(app, ui, body, page, look),
         }
@@ -675,18 +677,18 @@ const CLIP_HUES: [(u8, u8, u8); 5] = [(75, 127, 224), (255, 130, 100), (138, 92,
 /// A drawn, touch-friendly timeline: ruler, one coloured bar per layer, white playhead.
 /// Tap a bar to select the layer, drag anywhere to move the playhead.
 fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
-    let (dur, rows): (f64, Vec<(effectcraft_engine::project::LayerId, String, f64, f64)>) = match app.session.active_comp() {
-        Some(c) => (c.duration.seconds().max(0.01), c.layers.iter().map(|l| (l.id, l.name.clone(), l.in_point.seconds(), l.out_point.seconds())).collect()),
+    let ctx = ui.ctx().clone();
+    let (dur, rows): (f64, Vec<(u64, String, f64, f64)>) = match app.session.active_comp() {
+        Some(c) => (c.duration.seconds().max(0.01), c.layers.iter().map(|l| (l.id.0, l.name.clone(), l.in_point.seconds(), l.out_point.seconds())).collect()),
         None => return,
     };
     let now = app.session.time().seconds();
-    let selected = app.session.state.selected_layers.clone();
+    let selected: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
     ui.painter().rect_filled(r, 12.0, p.card);
     let x0 = r.min.x + 10.0;
     let x1 = r.max.x - 10.0;
     let tx = |t: f64| x0 + ((t / dur).clamp(0.0, 1.0) as f32) * (x1 - x0);
     let ruler_h = 20.0;
-    // Ruler ticks: about one label every 70 px.
     let steps = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0];
     let step = steps.iter().copied().find(|s| ((*s / dur) as f32) * (x1 - x0) >= 70.0).unwrap_or(60.0);
     let mut t = 0.0;
@@ -696,47 +698,110 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ui.painter().text(pos2(x + 3.0, r.min.y + 3.0), Align2::LEFT_TOP, clock(t), font(9.5), p.dim);
         t += step;
     }
+    let area_top = r.min.y + ruler_h + 4.0;
+    let area_h = (r.max.y - 6.0 - area_top).max(18.0);
     let n = rows.len().max(1) as f32;
-    let area_h = r.height() - ruler_h - 6.0;
     let row_h = (area_h / n).clamp(14.0, 44.0);
-    let mut hit: Vec<(Rect, effectcraft_engine::project::LayerId)> = Vec::new();
+    let stride = row_h + 3.0;
+    // More layers than fit: the wheel and a vertical drag scroll the rows.
+    let skey = egui::Id::new("nova-tl-off");
+    let max_off = (rows.len() as f32 * stride - area_h).max(0.0);
+    let mut off: f32 = ctx.data(|d| d.get_temp(skey)).unwrap_or(0.0);
+    off = off.clamp(0.0, max_off);
+    let resp = ui.interact(r, egui::Id::new(("nova", "tl")), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y("Timeline")));
+    if resp.hovered() {
+        let wheel = ctx.input(|i| i.raw_scroll_delta.y);
+        if wheel != 0.0 {
+            off = (off - wheel).clamp(0.0, max_off);
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(skey, off));
+    let clip = ui.painter().with_clip_rect(Rect::from_min_max(pos2(r.min.x + 2.0, area_top), pos2(r.max.x - 2.0, r.max.y - 4.0)));
+    let mut hit: Vec<(Rect, u64)> = Vec::new();
     for (i, (id, name, a, b)) in rows.iter().enumerate() {
-        let y = r.min.y + ruler_h + 4.0 + i as f32 * (row_h + 3.0);
-        if y + row_h > r.max.y {
-            break;
+        let y = area_top + i as f32 * stride - off;
+        if y + row_h < area_top - 1.0 || y > r.max.y {
+            continue;
         }
         let (cr, cg, cb) = CLIP_HUES[i % CLIP_HUES.len()];
         let col = Color32::from_rgb(cr, cg, cb);
         let rect = Rect::from_min_max(pos2(tx(*a), y), pos2(tx(*b).max(tx(*a) + 6.0), y + row_h));
-        ui.painter().rect_filled(rect, 7.0, col);
+        clip.rect_filled(rect, 7.0, col);
         if selected.contains(id) {
-            ui.painter().rect_stroke(rect, 7.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
+            clip.rect_stroke(rect, 7.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
         }
-        ui.painter().with_clip_rect(rect).text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, name, font((row_h * 0.45).clamp(9.0, 12.0)), Color32::WHITE);
+        clip.text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, name, font((row_h * 0.45).clamp(9.0, 12.0)), Color32::WHITE);
         hit.push((rect, *id));
     }
-    let resp = ui.interact(r, egui::Id::new(("nova", "tl")), Sense::click_and_drag());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y("Timeline")));
-    if let Some(pos) = resp.interact_pointer_pos() {
-        if resp.clicked() {
-            if let Some((_, id)) = hit.iter().find(|(rc, _)| rc.expand2(vec2(0.0, 1.5)).contains(pos)) {
-                app.session.state.selected_layers = vec![*id];
+    // Drag: sideways on a bar moves it, on an edge trims it, anywhere else scrubs the playhead.
+    let mode_key = egui::Id::new("nova-tl-mode");
+    let mut command: Option<(u64, String, serde_json::Value)> = None;
+    if resp.drag_started()
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let mut mode = "scrub".to_string();
+        let mut lid = 0u64;
+        for (rc, id) in hit.iter().rev() {
+            if rc.expand2(vec2(6.0, 2.0)).contains(pos) {
+                lid = *id;
+                mode = if (pos.x - rc.min.x).abs() < 14.0 {
+                    "in".to_string()
+                } else if (rc.max.x - pos.x).abs() < 14.0 {
+                    "out".to_string()
+                } else {
+                    "move".to_string()
+                };
+                break;
             }
         }
-        if resp.dragged() || resp.clicked() {
+        ctx.data_mut(|d| d.insert_temp(mode_key, (mode, lid)));
+        if lid != 0 {
+            app.session.state.selected_layers = vec![effectcraft_engine::project::LayerId(lid)];
+        }
+    }
+    if resp.dragged() || resp.clicked() {
+        let (mode, drag_lid): (String, u64) = ctx.data(|d| d.get_temp(mode_key)).unwrap_or_else(|| ("scrub".to_string(), 0));
+        if let Some(pos) = resp.interact_pointer_pos() {
             let f = ((pos.x - x0) / (x1 - x0)).clamp(0.0, 1.0) as f64;
-            if app.playback.playing {
-                let ctx = ui.ctx().clone();
-                run(app, &ctx, "playback.toggle");
+            match mode.as_str() {
+                "move" | "in" | "out" if drag_lid != 0 => {
+                    let params = match mode.as_str() {
+                        "move" => json!({"layers": [drag_lid], "delta": (resp.drag_delta().x as f64) / ((x1 - x0) as f64) * dur}),
+                        "in" => json!({"layers": [drag_lid], "in": f * dur}),
+                        _ => json!({"layers": [drag_lid], "out": f * dur}),
+                    };
+                    command = Some((drag_lid, "layer.timing".to_string(), params));
+                }
+                _ => {
+                    if resp.clicked()
+                        && let Some((_, id)) = hit.iter().find(|(rc, _)| rc.expand2(vec2(0.0, 1.5)).contains(pos))
+                    {
+                        app.session.state.selected_layers = vec![effectcraft_engine::project::LayerId(*id)];
+                    }
+                    if app.playback.playing {
+                        run(app, &ctx, "playback.toggle");
+                    }
+                    app.session.set_time(effectcraft_time::Tick::from_seconds_f64(f * dur));
+                }
             }
-            app.session.set_time(effectcraft_time::Tick::from_seconds_f64(f * dur));
+        }
+    }
+    if resp.drag_stopped() {
+        ctx.data_mut(|d| d.remove_temp::<(String, u64)>(mode_key));
+    }
+    if let Some((lid, cmd, mut params)) = command {
+        if let Some(o) = params.as_object_mut() {
+            o.insert("merge".into(), json!(format!("nova-tl-{lid}")));
+        }
+        if let Err(e) = crate::menus::invoke(app, &ctx, &cmd, params) {
+            app.ui.status = e;
         }
     }
     let px = tx(now);
     ui.painter().line_segment([pos2(px, r.min.y + 4.0), pos2(px, r.max.y - 4.0)], egui::Stroke::new(2.0, Color32::WHITE));
     ui.painter().circle_filled(pos2(px, r.min.y + 6.0), 5.0, Color32::WHITE);
 }
-
 fn get_f(app: &mut EffectcraftApp, lid: u64, path: &str) -> Option<Vec<f64>> {
     let v = app.session.execute("prop.get", json!({"layer": lid, "path": path})).ok()?;
     let v = v.get("value")?;
@@ -748,12 +813,11 @@ fn get_f(app: &mut EffectcraftApp, lid: u64, path: &str) -> Option<Vec<f64>> {
 }
 
 fn set_f(app: &mut EffectcraftApp, lid: u64, path: &str, val: serde_json::Value) {
-    if let Err(e) = app.session.execute("prop.set", json!({"layer": lid, "path": path, "value": val})) {
+    // One undo step per drag: consecutive writes of the same property merge.
+    if let Err(e) = app.session.execute("prop.set", json!({"layer": lid, "path": path, "value": val, "merge": format!("nova-{path}")})) {
         app.ui.status = e.to_string();
     }
 }
-
-/// One big touch slider. Returns the new 0..1 position when dragged or tapped.
 fn big_slider(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, frac: f32, p: &Pal) -> Option<f32> {
     ui.painter().rect_filled(r, 14.0, p.card);
     ui.painter().text(pos2(r.min.x + 14.0, r.min.y + 10.0), Align2::LEFT_TOP, name, font(13.5), p.text);
@@ -768,15 +832,24 @@ fn big_slider(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, frac: f32
     ui.painter().rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x1, y + 3.0)), 3.0, p.line);
     ui.painter().rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x0 + (x1 - x0) * f, y + 3.0)), 3.0, p.accent);
     ui.painter().circle_filled(pos2(x0 + (x1 - x0) * f, y), 10.0, Color32::WHITE);
-    if (resp.dragged() || resp.clicked())
-        && let Some(pos) = resp.interact_pointer_pos()
-    {
-        return Some(((pos.x - x0) / (x1 - x0)).clamp(0.0, 1.0));
+    // Only a sideways drag moves the knob: a tap (a stray touch while scrolling) leaves the
+    // value alone, and a downward drag is left to the panel's scroll area.
+    let key = egui::Id::new(("nova-slider-armed", id));
+    let armed: bool = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
+    if resp.dragged() {
+        let d = resp.drag_delta();
+        let sideways = armed || (d.x.abs() > 2.0 && d.x.abs() > d.y.abs() * 1.5);
+        ui.ctx().data_mut(|d| d.insert_temp(key, sideways));
+        if sideways
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            return Some(((pos.x - x0) / (x1 - x0)).clamp(0.0, 1.0));
+        }
+    } else if resp.drag_stopped() || !resp.is_pointer_button_down_on() {
+        ui.ctx().data_mut(|d| d.remove_temp::<bool>(key));
     }
     None
 }
-
-/// Properties of the selected layer as big sliders (position, scale, rotation, opacity).
 fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let Some(lid) = app.session.state.selected_layers.first().map(|l| l.0) else {
         ui.painter().text(r.center_top() + vec2(0.0, 30.0), Align2::CENTER_TOP, "Select a layer to edit it", font(14.0), p.dim);
@@ -792,44 +865,46 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let mut edits: Vec<(&'static str, serde_json::Value)> = Vec::new();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
-        let mut row = |ui: &mut Ui, id: &str, name: &str, shown: String, frac: f32| -> Option<f32> {
+        // Fixed ranges, so a drag does not chase the value it just wrote.
+        let mut row = |ui: &mut Ui, id: &str, name: &str, shown: String, v: f64, lo: f64, hi: f64| -> Option<f64> {
             let (rect, _) = ui.allocate_exact_size(vec2(w, 68.0), Sense::hover());
             ui.add_space(6.0);
-            big_slider(ui, id, rect, name, &shown, frac, p)
+            let frac = if hi > lo { ((v - lo) / (hi - lo)) as f32 } else { 0.0 };
+            big_slider(ui, id, rect, name, &shown, frac, p).map(|f| (lo + (f as f64) * (hi - lo)).clamp(lo, hi))
         };
         if pos.len() >= 2 {
             let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
-            if let Some(f) = row(ui, "px", "Position X", format!("{x:.0}"), (x / cw) as f32) {
-                edits.push(("transform/position", json!([f as f64 * cw, y, z])));
+            if let Some(nx) = row(ui, "px", "Position X", format!("{x:.0}"), x, 0.0, cw) {
+                edits.push(("transform/position", json!([nx, y, z])));
             }
-            if let Some(f) = row(ui, "py", "Position Y", format!("{y:.0}"), (y / ch) as f32) {
-                edits.push(("transform/position", json!([x, f as f64 * ch, z])));
+            if let Some(ny) = row(ui, "py", "Position Y", format!("{y:.0}"), y, 0.0, ch) {
+                edits.push(("transform/position", json!([x, ny, z])));
             }
         }
         if scale.len() >= 2 {
             let (sx, sy, sz) = (scale[0], scale[1], scale.get(2).copied().unwrap_or(100.0));
-            if let Some(f) = row(ui, "sc", "Scale", format!("{sx:.0}%"), (sx / 400.0) as f32) {
-                let v = f as f64 * 400.0;
-                edits.push(("transform/scale", json!([v, v, sz])));
+            if let Some(nx) = row(ui, "sx", "Scale X", format!("{sx:.0}%"), sx, 0.0, 400.0) {
+                edits.push(("transform/scale", json!([nx, sy, sz])));
             }
-            let _ = sy;
-        }
-        if let Some(&a) = rot.first() {
-            if let Some(f) = row(ui, "ro", "Rotation", format!("{a:.0}\u{b0}"), ((a + 360.0) / 720.0) as f32) {
-                edits.push(("transform/rotation", json!(f as f64 * 720.0 - 360.0)));
+            if let Some(ny) = row(ui, "sy", "Scale Y", format!("{sy:.0}%"), sy, 0.0, 400.0) {
+                edits.push(("transform/scale", json!([sx, ny, sz])));
             }
         }
-        if let Some(&o) = op.first() {
-            if let Some(f) = row(ui, "op", "Opacity", format!("{o:.0}%"), (o / 100.0) as f32) {
-                edits.push(("transform/opacity", json!(f as f64 * 100.0)));
-            }
+        if let Some(&a) = rot.first()
+            && let Some(na) = row(ui, "ro", "Rotation", format!("{a:.0}\u{b0}"), a, -720.0, 720.0)
+        {
+            edits.push(("transform/rotation", json!(na)));
+        }
+        if let Some(&o) = op.first()
+            && let Some(no) = row(ui, "op", "Opacity", format!("{o:.0}%"), o, 0.0, 100.0)
+        {
+            edits.push(("transform/opacity", json!(no)));
         }
     });
     for (path, v) in edits {
         set_f(app, lid, path, v);
     }
 }
-
 fn tap_card(ui: &mut Ui, id: &str, rect: Rect, label: &str, fill: Color32, text: &str, hint: &str, p: &Pal) -> bool {
     let resp = ui.interact(rect, egui::Id::new(("nova-fx", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
@@ -1092,11 +1167,29 @@ fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ui.painter().text(r.center_top() + vec2(0.0, 52.0), Align2::CENTER_TOP, "Add one from the Effects tab", font(12.0), p.dim);
         return;
     }
-    let mut vals: Vec<serde_json::Value> = Vec::new();
-    for e in &fx {
-        for q in &e.params {
-            let v = app.session.execute("prop.get", json!({"layer": lid, "prop": q.uid})).ok().and_then(|o| o.get("value").cloned()).unwrap_or(serde_json::Value::Null);
-            vals.push(v);
+    let tkey = (lid, (app.session.time().seconds() * 1000.0) as i64);
+    let cache_id = egui::Id::new("nova-fx-vals");
+    let cached: Option<((u64, i64), Vec<serde_json::Value>)> = ctx.data(|d| d.get_temp(cache_id));
+    let mut vals: Vec<serde_json::Value> = match cached {
+        Some((k, v)) if k == tkey => v,
+        _ => {
+            let mut out = Vec::new();
+            for e in &fx {
+                for q in &e.params {
+                    let v = app.session.execute("prop.get", json!({"layer": lid, "prop": q.uid})).ok().and_then(|o| o.get("value").cloned()).unwrap_or(serde_json::Value::Null);
+                    out.push(v);
+                }
+            }
+            ctx.data_mut(|d| d.insert_temp(cache_id, (tkey, out.clone())));
+            out
+        }
+    };
+    let pointer_down = ctx.input(|i| i.pointer.any_down());
+    if !pointer_down {
+        for e in &fx {
+            for q in &e.params {
+                ctx.data_mut(|d| d.remove_temp::<(f64, f64)>(egui::Id::new(("nova-fx-range", q.uid))));
+            }
         }
     }
     let mut edits: Vec<(u64, serde_json::Value)> = Vec::new();
@@ -1130,14 +1223,14 @@ fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 match q.kind {
                     1 | 2 | 3 => {
                         let n = num_of(&v).unwrap_or(0.0);
-                        let (lo, hi) = if q.kind == 2 { (n.min(0.0) * 2.0, (n.abs() * 2.0).max(1.0)) } else { (q.lo, q.hi) };
+                        let (lo, hi) = fx_range(&ctx, q, n);
                         let frac = if hi > lo { ((n - lo) / (hi - lo)) as f32 } else { 0.0 };
                         let shown = if q.kind == 3 { format!("{n:.0}\u{b0}") } else { format!("{:.*}", q.dec as usize, n) };
                         let (rowr, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
                         ui.add_space(6.0);
                         let rowr = Rect::from_min_size(pos2(rowr.min.x + 14.0, rowr.min.y), rowr.size());
                         if let Some(f) = big_slider(ui, &format!("fxp{}", q.uid), rowr, &q.name, &shown, frac, p) {
-                            edits.push((q.uid, json!(lo + (f as f64) * (hi - lo))));
+                            edits.push((q.uid, json!((lo + (f as f64) * (hi - lo)).clamp(lo, hi))));
                         }
                     }
                     4 => {
@@ -1145,21 +1238,17 @@ fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                         let dims: [&str; 3] = ["X", "Y", "Z"];
                         for (i, c) in arr.iter().enumerate().take(3) {
                             let n = c.as_f64().unwrap_or(0.0);
-                            let (lo, hi) = match i {
-                                0 => (0.0f64.min(n), cw.max(n)),
-                                1 => (0.0f64.min(n), ch.max(n)),
-                                _ => (q.lo.min(n), q.hi.max(n)),
-                            };
+                            let (lo, hi) = fx_point_range(&ctx, q.uid, i, n, cw, ch);
                             let frac = if hi > lo { ((n - lo) / (hi - lo)) as f32 } else { 0.0 };
                             let (rowr, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
                             ui.add_space(6.0);
                             let rowr = Rect::from_min_size(pos2(rowr.min.x + 14.0, rowr.min.y), rowr.size());
-                            if let Some(f) = big_slider(ui, &format!("fxp{}{i}", q.uid), rowr, &format!("{} {}", q.name, dims[i]), &format!("{n:.0}"), frac, p) {
+                            if let Some(f) = big_slider(ui, &format!("fxp{}-{i}", q.uid), rowr, &format!("{} {}", q.name, dims[i]), &format!("{n:.0}"), frac, p) {
                                 let mut nv = arr.clone();
                                 while nv.len() <= i {
                                     nv.push(json!(0.0));
                                 }
-                                nv[i] = json!(lo + (f as f64) * (hi - lo));
+                                nv[i] = json!((lo + (f as f64) * (hi - lo)).clamp(lo, hi));
                                 edits.push((q.uid, json!(nv)));
                             }
                         }
@@ -1189,39 +1278,64 @@ fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         }
         ui.add_space(14.0);
     });
+    if !edits.is_empty() {
+        ctx.data_mut(|d| d.remove_temp::<((u64, i64), Vec<serde_json::Value>)>(cache_id));
+    }
     for (uid, v) in edits {
-        if let Err(e) = crate::menus::invoke(app, &ctx, "prop.set", json!({"layer": lid, "prop": uid, "value": v})) {
+        if let Err(e) = crate::menus::invoke(app, &ctx, "prop.set", json!({"layer": lid, "prop": uid, "value": v, "merge": format!("nova-fx-{uid}")})) {
             app.ui.status = e;
         }
     }
-    if let Some(uid) = toggle {
-        if let Err(e) = crate::menus::invoke(app, &ctx, "effect.toggle", json!({"layer": lid, "effect": uid})) {
-            app.ui.status = e;
-        }
+    if let Some(uid) = toggle
+        && let Err(e) = crate::menus::invoke(app, &ctx, "effect.toggle", json!({"layer": lid, "effect": uid}))
+    {
+        app.ui.status = e;
     }
-    if let Some(uid) = reset {
-        if let Err(e) = crate::menus::invoke(app, &ctx, "effect.reset", json!({"layer": lid, "effect": uid})) {
-            app.ui.status = e;
-        }
+    if let Some(uid) = reset
+        && let Err(e) = crate::menus::invoke(app, &ctx, "effect.reset", json!({"layer": lid, "effect": uid}))
+    {
+        app.ui.status = e;
     }
-    if let Some(uid) = remove {
-        if let Err(e) = crate::menus::invoke(app, &ctx, "effect.remove", json!({"layer": lid, "effect": uid})) {
-            app.ui.status = e;
-        }
+    if let Some(uid) = remove
+        && let Err(e) = crate::menus::invoke(app, &ctx, "effect.remove", json!({"layer": lid, "effect": uid}))
+    {
+        app.ui.status = e;
     }
 }
 
-// ------------------------------------------------------------------------ Text (Nova design)
+/// The slider range of one effect parameter: fixed while a drag is in progress, so the knob
+/// keeps the scale it started with instead of chasing the value it just wrote.
+fn fx_range(ctx: &egui::Context, q: &FxP, n: f64) -> (f64, f64) {
+    let key = egui::Id::new(("nova-fx-range", q.uid));
+    if let Some(r) = ctx.data(|d| d.get_temp::<(f64, f64)>(key)) {
+        return r;
+    }
+    let r = match q.kind {
+        1 => (q.lo, q.hi),
+        3 => (-180.0, 180.0),
+        _ => (n.min(0.0) - n.abs(), (n.abs() * 2.0).max(1.0)),
+    };
+    if ctx.input(|i| i.pointer.any_down()) {
+        ctx.data_mut(|d| d.insert_temp(key, r));
+    }
+    r
+}
 
-const TEXT_SWATCHES: [(&str, [u8; 3]); 6] = [
-    ("White", [255, 255, 255]),
-    ("Black", [16, 16, 18]),
-    ("Blue", [58, 150, 255]),
-    ("Red", [255, 92, 92]),
-    ("Yellow", [255, 205, 84]),
-    ("Green", [86, 208, 130]),
-];
-
+fn fx_point_range(ctx: &egui::Context, uid: u64, i: usize, n: f64, cw: f64, ch: f64) -> (f64, f64) {
+    let key = egui::Id::new(("nova-fx-range", uid, i));
+    if let Some(r) = ctx.data(|d| d.get_temp::<(f64, f64)>(key)) {
+        return r;
+    }
+    let r = match i {
+        0 => (0.0f64.min(n), cw.max(n)),
+        1 => (0.0f64.min(n), ch.max(n)),
+        _ => (-1000.0f64.min(n), 1000.0f64.max(n)),
+    };
+    if ctx.input(|i| i.pointer.any_down()) {
+        ctx.data_mut(|d| d.insert_temp(key, r));
+    }
+    r
+}
 fn text_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let ctx = ui.ctx().clone();
     let Some(lid) = app.session.state.selected_layers.first().map(|l| l.0) else {
@@ -1328,6 +1442,138 @@ fn text_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         if let Err(err) = crate::menus::invoke(app, &ctx, cmd, params) {
             app.ui.status = err;
         }
+    }
+}
+
+/// Where exports go on the phone: the shared Movies folder, so a file manager and the gallery
+/// find it. The app asks for "All files access" on first launch (see the SAF bridge).
+const EXPORT_DIR: &str = "/storage/emulated/0/Movies/Nova Motion";
+
+fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
+    let ctx = ui.ctx().clone();
+    let fmt_id = egui::Id::new("nova-export-fmt");
+    let mut fmt: String = ctx.data(|d| d.get_temp::<String>(fmt_id)).unwrap_or_else(|| "h264".to_string());
+    let list = app.session.execute("renderQueue.list", json!({})).ok();
+    let rendering = list.as_ref().and_then(|v| v.get("rendering")).and_then(|b| b.as_bool()).unwrap_or(false);
+    let progress = list.as_ref().and_then(|v| v.get("progress")).and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let items = list.as_ref().and_then(|v| v.get("items")).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let comp_name = app.session.active_comp_id().and_then(|id| app.session.project.item(id).map(|i| i.name.clone())).unwrap_or_else(|| "This composition".to_string());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("nova-export"));
+    child.set_clip_rect(body.intersect(ui.clip_rect()));
+    let mut do_add = false;
+    let mut do_render = false;
+    let mut do_stop = false;
+    let mut do_clear = false;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = (ui.available_width() - 28.0).min(720.0);
+        let x = body.center().x - w / 2.0;
+        let (hr, _) = ui.allocate_exact_size(vec2(w, 70.0), Sense::hover());
+        ui.add_space(10.0);
+        let hr = Rect::from_min_size(pos2(x, hr.min.y), hr.size());
+        ui.painter().rect_filled(hr, 16.0, p.card);
+        ui.painter().text(pos2(hr.min.x + 16.0, hr.min.y + 14.0), Align2::LEFT_TOP, format!("Export {comp_name}"), font(17.0), p.text);
+        ui.painter().text(pos2(hr.min.x + 16.0, hr.min.y + 40.0), Align2::LEFT_TOP, "Saves to Movies/Nova Motion", font(12.0), p.dim);
+
+        // Format
+        let (fr, _) = ui.allocate_exact_size(vec2(w, 46.0), Sense::hover());
+        ui.add_space(10.0);
+        let fr = Rect::from_min_size(pos2(x, fr.min.y), fr.size());
+        ui.painter().rect_filled(fr, 14.0, p.card);
+        ui.painter().text(pos2(fr.min.x + 14.0, fr.center().y), Align2::LEFT_CENTER, "Format", font(13.5), p.text);
+        let formats = [("h264", "MP4"), ("webm", "WebM"), ("gif", "GIF"), ("png", "PNG")];
+        let pw = 62.0;
+        let px0 = fr.max.x - 14.0 - 4.0 * pw - 18.0;
+        for (i, (id, label)) in formats.iter().enumerate() {
+            let pr = Rect::from_min_size(pos2(px0 + i as f32 * (pw + 6.0), fr.center().y - 14.0), vec2(pw, 28.0));
+            if tap(ui, &format!("nova-fmt{i}"), pr, label, fmt == *id, p, 12.0) {
+                fmt = (*id).to_string();
+            }
+        }
+        ctx.data_mut(|d| d.insert_temp(fmt_id, fmt.clone()));
+
+        // Queue
+        let rows = items.len().max(1);
+        let (lr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+        ui.add_space(12.0);
+        ui.painter().text(pos2(x + 4.0, lr.min.y), Align2::LEFT_TOP, if items.is_empty() { "Nothing queued yet" } else { "In the queue" }, font(13.0), p.dim);
+        for it in items.iter() {
+            let (ir, _) = ui.allocate_exact_size(vec2(w, 72.0), Sense::hover());
+            ui.add_space(8.0);
+            let ir = Rect::from_min_size(pos2(x, ir.min.y), ir.size());
+            ui.painter().rect_filled(ir, 14.0, p.card);
+            let name = it.get("compName").and_then(|v| v.as_str()).unwrap_or("Composition");
+            let status = it.get("statusLabel").and_then(|v| v.as_str()).unwrap_or("");
+            let out = it.get("outputPath").and_then(|v| v.as_str()).unwrap_or("");
+            ui.painter().text(pos2(ir.min.x + 14.0, ir.min.y + 12.0), Align2::LEFT_TOP, name, font(14.0), p.text);
+            ui.painter().text(pos2(ir.min.x + 14.0, ir.min.y + 32.0), Align2::LEFT_TOP, status, font(11.5), p.accent);
+            ui.painter().with_clip_rect(Rect::from_min_max(pos2(ir.min.x + 14.0, ir.min.y + 46.0), pos2(ir.max.x - 14.0, ir.max.y - 4.0))).text(pos2(ir.min.x + 14.0, ir.min.y + 46.0), Align2::LEFT_TOP, out, font(10.5), p.dim);
+        }
+        let _ = rows;
+
+        if rendering {
+            let (pr, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
+            ui.add_space(10.0);
+            let pr = Rect::from_min_size(pos2(x, pr.min.y), pr.size());
+            let f = progress.clamp(0.0, 1.0) as f32;
+            ui.painter().rect_filled(pr, 9.0, p.line);
+            ui.painter().rect_filled(Rect::from_min_size(pr.min, vec2(pr.width() * f, pr.height())), 9.0, p.accent);
+        }
+
+        let (br, _) = ui.allocate_exact_size(vec2(w, 56.0), Sense::hover());
+        ui.add_space(14.0);
+        let br = Rect::from_min_size(pos2(x, br.min.y), br.size());
+        if items.is_empty() {
+            if tap_card(ui, "nova-export-add", br, "Add this composition", p.accent.gamma_multiply(0.55), "Add this composition", "Queues it with the format above", p) {
+                do_add = true;
+            }
+        } else if rendering {
+            if tap_card(ui, "nova-export-stop", br, "Stop rendering", p.accent.gamma_multiply(0.55), "Stop rendering", "", p) {
+                do_stop = true;
+            }
+        } else {
+            let half = (w - 10.0) / 2.0;
+            if tap_card(ui, "nova-export-start", Rect::from_min_size(br.min, vec2(half, br.height())), "Start rendering", p.accent.gamma_multiply(0.55), "Start rendering", "", p) {
+                do_render = true;
+            }
+            if tap_card(ui, "nova-export-clear", Rect::from_min_size(pos2(br.min.x + half + 10.0, br.min.y), vec2(half, br.height())), "Clear the queue", p.card, "Clear the queue", "", p) {
+                do_clear = true;
+            }
+        }
+        ui.add_space(12.0);
+        let (nr, _) = ui.allocate_exact_size(vec2(w, 44.0), Sense::hover());
+        ui.painter().text(pos2(x + 4.0, nr.min.y), Align2::LEFT_TOP, "The file appears in Movies/Nova Motion when the render finishes.", font(11.0), p.dim);
+        ui.add_space(20.0);
+    });
+    if do_add {
+        let _ = std::fs::create_dir_all(EXPORT_DIR);
+        let path = format!("{EXPORT_DIR}/[compName].[fileExtension]");
+        let comp = app.session.active_comp_id();
+        let mut params = json!({"format": fmt.clone(), "output": path});
+        if let Some(o) = params.as_object_mut()
+            && let Some(c) = comp
+        {
+            o.insert("comp".into(), json!(c));
+        }
+        if let Err(e) = crate::menus::invoke(app, &ctx, "renderQueue.add", params) {
+            app.ui.status = e;
+        }
+    }
+    if do_render {
+        if let Err(e) = crate::menus::invoke(app, &ctx, "renderQueue.render", json!({"wait": false})) {
+            app.ui.status = e;
+        }
+    }
+    if do_stop {
+        if let Err(e) = crate::menus::invoke(app, &ctx, "renderQueue.stop", json!({})) {
+            app.ui.status = e;
+        }
+    }
+    if do_clear {
+        let n = items.len();
+        if let Err(e) = crate::menus::invoke(app, &ctx, "renderQueue.remove", json!({"items": items.iter().filter_map(|i| i.get("id").cloned()).collect::<Vec<_>>()})) {
+            app.ui.status = e;
+        }
+        let _ = n;
     }
 }
 
@@ -1458,10 +1704,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         let hint = if two { "" } else { hint };
         if card_row(ui, cmd, r, label, label, hint, ic, false, p) {
             match cmd {
-                "@render" => {
-                    app.show_panel(PanelKind::RenderQueue);
-                    run(app, &ctx, "comp.addToRenderQueue");
-                }
+                "@render" => PAGE.store(P_EXPORT, Ordering::Relaxed),
                 "@settings" => PAGE.store(P_SETTINGS, Ordering::Relaxed),
                 "@updates" => PAGE.store(P_UPDATES, Ordering::Relaxed),
                 "@about" => PAGE.store(P_ABOUT, Ordering::Relaxed),
@@ -1720,6 +1963,17 @@ mod nova_shell {
             assert_eq!(current_page(), page, "{label}");
             shot(&mut hz, &format!("{tag}-{name}"));
         }
+        click(&mut hz, "More");
+        click(&mut hz, "Export / render");
+        assert_eq!(current_page(), P_EXPORT, "export page did not open");
+        shot(&mut hz, &format!("{tag}-export"));
+        click(&mut hz, "Add this composition");
+        let queued = hz.state_mut().session.execute("renderQueue.list", json!({})).map(|v| v.get("items").and_then(|i| i.as_array()).map(|a| a.len()).unwrap_or(0)).unwrap_or(0);
+        assert!(queued >= 1, "nothing was queued for export");
+        shot(&mut hz, &format!("{tag}-export-queued"));
+        click(&mut hz, "Clear the queue");
+        let left = hz.state_mut().session.execute("renderQueue.list", json!({})).map(|v| v.get("items").and_then(|i| i.as_array()).map(|a| a.len()).unwrap_or(0)).unwrap_or(0);
+        assert_eq!(left, 0, "the queue was not cleared");
         click(&mut hz, "More");
         click(&mut hz, "Settings");
         for l in ["Auto", "Phone", "Tablet", "Landscape", "Portrait", "Auto-rotate"] {
