@@ -17,8 +17,6 @@ static PAGE: AtomicU8 = AtomicU8::new(0);
 static SHEET: AtomicU8 = AtomicU8::new(0);
 static EDIT_TAB: AtomicU8 = AtomicU8::new(0);
 static FULL_TL: AtomicU8 = AtomicU8::new(0);
-static EFX_CAT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-static EFX_Q: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 pub const APP_NAME: &str = "Nova Motion";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -843,14 +841,14 @@ fn tap_card(ui: &mut Ui, id: &str, rect: Rect, label: &str, fill: Color32, text:
 /// Effects: search box, coloured category cards, then the effects of a category. Tap an effect
 /// to apply it to the selected layer (same engine command as the original panel).
 fn effects_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
-    let mut q = EFX_Q.lock().map(|g| g.clone()).unwrap_or_default();
-    let cat = EFX_CAT.lock().map(|g| g.clone()).unwrap_or_default();
+    let ctx0 = ui.ctx().clone();
+    let (qid, cid) = (egui::Id::new("nova-fx-q"), egui::Id::new("nova-fx-cat"));
+    let mut q: String = ctx0.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
+    let cat: String = ctx0.data(|d| d.get_temp::<String>(cid)).unwrap_or_default();
     let sr = Rect::from_min_size(pos2(r.min.x + 14.0, r.min.y + 8.0), vec2(r.width() - 28.0, 40.0));
     ui.painter().rect_filled(sr, 20.0, p.card);
     let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(egui::Frame::NONE).desired_width(sr.width() - 28.0));
-    if let Ok(mut g) = EFX_Q.lock() {
-        *g = q.clone();
-    }
+    ctx0.data_mut(|d| d.insert_temp(qid, q.clone()));
     let area = Rect::from_min_max(pos2(r.min.x + 14.0, sr.max.y + 8.0), pos2(r.max.x - 14.0, r.max.y));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-fx-scroll"));
     child.set_clip_rect(area.intersect(ui.clip_rect()));
@@ -898,10 +896,8 @@ fn effects_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             }
         }
     });
-    if let Some(c) = set_cat
-        && let Ok(mut g) = EFX_CAT.lock()
-    {
-        *g = c;
+    if let Some(c) = set_cat {
+        ctx0.data_mut(|d| d.insert_temp(cid, c));
     }
     if let Some(id) = apply {
         if app.session.state.selected_layers.is_empty() {
@@ -1245,8 +1241,10 @@ mod nova_shell {
         shot(&mut hz, &format!("{tag}-fx-cats"));
         click(&mut hz, "Category: Blur & Sharpen");
         shot(&mut hz, &format!("{tag}-fx-list"));
+        let lid0 = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
         click(&mut hz, "Effect: Gaussian Blur");
-        assert!(hz.state().ui.status.starts_with("Applied"), "effect was not applied: {}", hz.state().ui.status);
+        let after = hz.state_mut().session.execute("layer.tree", json!({"layer": lid0})).map(|v| v.to_string()).unwrap_or_default();
+        assert!(after.contains("Gaussian"), "effect was not applied to the layer: {after}");
         click(&mut hz, "Back to categories");
         click(&mut hz, "Edit");
         shot(&mut hz, &format!("{tag}-edit-sliders"));
