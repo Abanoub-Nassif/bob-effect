@@ -1571,7 +1571,6 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             ui.painter().text(pos2(ir.min.x + 14.0, ir.min.y + 32.0), Align2::LEFT_TOP, status, font(11.5), p.accent);
             ui.painter().with_clip_rect(Rect::from_min_max(pos2(ir.min.x + 14.0, ir.min.y + 46.0), pos2(ir.max.x - 14.0, ir.max.y - 4.0))).text(pos2(ir.min.x + 14.0, ir.min.y + 46.0), Align2::LEFT_TOP, out, font(10.5), p.dim);
         }
-        let _ = rows;
 
         if rendering {
             let (pr, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
