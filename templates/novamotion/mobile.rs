@@ -987,6 +987,231 @@ fn media_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
+// ------------------------------------------------------------------ Effect controls (Nova design)
+
+/// One parameter of an effect on the selected layer.
+struct FxP {
+    uid: u64,
+    name: String,
+    /// 1 slider, 2 plain number, 3 angle, 4 point, 5 on/off, 6 list of choices.
+    kind: u8,
+    lo: f64,
+    hi: f64,
+    dec: u8,
+    opts: Vec<String>,
+}
+
+/// One effect on the selected layer.
+struct FxE {
+    uid: u64,
+    name: String,
+    on: bool,
+    params: Vec<FxP>,
+}
+
+fn fx_collect(g: &effectcraft_engine::project::PropGroup, depth: usize, out: &mut Vec<FxP>) {
+    use effectcraft_engine::project::{Node, ParamUi};
+    for n in &g.children {
+        match n {
+            Node::Prop(pr) => {
+                let mut o = FxP { uid: pr.uid, name: pr.name.clone(), kind: 0, lo: 0.0, hi: 100.0, dec: 0, opts: Vec::new() };
+                match &pr.ui {
+                    ParamUi::Slider { slider_min, slider_max, decimals, .. } => {
+                        o.kind = 1;
+                        o.lo = *slider_min;
+                        o.hi = *slider_max;
+                        o.dec = *decimals;
+                    }
+                    ParamUi::Percent => o.kind = 1,
+                    ParamUi::Number => {
+                        o.kind = 2;
+                        o.dec = 2;
+                    }
+                    ParamUi::Pixels => o.kind = 2,
+                    ParamUi::Angle => {
+                        o.kind = 3;
+                        o.lo = -180.0;
+                        o.hi = 180.0;
+                    }
+                    ParamUi::Point | ParamUi::Point3 => {
+                        o.kind = 4;
+                        o.lo = -2000.0;
+                        o.hi = 2000.0;
+                    }
+                    ParamUi::Checkbox => o.kind = 5,
+                    ParamUi::Popup { options } if !options.is_empty() => {
+                        o.kind = 6;
+                        o.opts = options.clone();
+                    }
+                    _ => continue,
+                }
+                out.push(o);
+            }
+            Node::Group(gg) if depth < 2 => fx_collect(gg, depth + 1, out),
+            _ => {}
+        }
+    }
+}
+
+/// A card row with the parameter's name on the left and its state pill on the right.
+fn state_row(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, on: bool, p: &Pal) -> bool {
+    ui.painter().rect_filled(r, 12.0, p.card);
+    ui.painter().with_clip_rect(Rect::from_min_max(r.min, pos2(r.max.x - 96.0, r.max.y))).text(pos2(r.min.x + 12.0, r.center().y), Align2::LEFT_CENTER, name, font(13.5), p.text);
+    let pill = Rect::from_min_size(pos2(r.max.x - 86.0, r.center().y - 13.0), vec2(74.0, 26.0));
+    let resp = ui.interact(r, egui::Id::new(("nova-row", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("{name}: {shown}"))));
+    ui.painter().rect_filled(pill, 13.0, if on { p.accent.gamma_multiply(0.35) } else { p.line });
+    ui.painter().text(pill.center(), Align2::CENTER_CENTER, shown, font(12.0), if on { p.accent } else { p.text });
+    resp.clicked()
+}
+
+fn num_of(v: &serde_json::Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_array().and_then(|a| a.first()).and_then(|x| x.as_f64()))
+}
+
+fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let ctx = ui.ctx().clone();
+    let Some(lid) = app.session.state.selected_layers.first().map(|l| l.0) else {
+        ui.painter().text(r.center_top() + vec2(0.0, 30.0), Align2::CENTER_TOP, "Select a layer to see its effects", font(14.0), p.dim);
+        return;
+    };
+    let (cw, ch) = app.session.active_comp().map(|c| (c.width as f64, c.height as f64)).unwrap_or((1920.0, 1080.0));
+    let mut fx: Vec<FxE> = Vec::new();
+    if let Some(layer) = app.session.active_comp().and_then(|c| c.layer(lid))
+        && let Some(g) = layer.effects()
+    {
+        for e in g.groups() {
+            if let effectcraft_engine::project::GroupKind::Effect { .. } = &e.kind {
+                let mut ps = Vec::new();
+                fx_collect(e, 0, &mut ps);
+                fx.push(FxE { uid: e.uid, name: e.name.clone(), on: e.enabled, params: ps });
+            }
+        }
+    }
+    if fx.is_empty() {
+        ui.painter().text(r.center_top() + vec2(0.0, 28.0), Align2::CENTER_TOP, "No effects on this layer", font(14.0), p.dim);
+        ui.painter().text(r.center_top() + vec2(0.0, 52.0), Align2::CENTER_TOP, "Add one from the Effects tab", font(12.0), p.dim);
+        return;
+    }
+    let mut vals: Vec<serde_json::Value> = Vec::new();
+    for e in &fx {
+        for q in &e.params {
+            let v = app.session.execute("prop.get", json!({"layer": lid, "prop": q.uid})).ok().and_then(|o| o.get("value").cloned()).unwrap_or(serde_json::Value::Null);
+            vals.push(v);
+        }
+    }
+    let mut edits: Vec<(u64, serde_json::Value)> = Vec::new();
+    let (mut toggle, mut reset, mut remove) = (None::<u64>, None::<u64>, None::<u64>);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("nova-fx-ctl"));
+    child.set_clip_rect(r.intersect(ui.clip_rect()));
+    let mut vi = 0usize;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = ui.available_width() - 28.0;
+        for e in &fx {
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 48.0), Sense::hover());
+            ui.add_space(8.0);
+            let hr = Rect::from_min_size(pos2(hr.min.x + 14.0, hr.min.y), hr.size());
+            ui.painter().rect_filled(hr, 14.0, p.card);
+            let fxr = Rect::from_min_size(pos2(hr.min.x + 10.0, hr.center().y - 13.0), vec2(40.0, 26.0));
+            if tap(ui, &format!("fxt{}", e.uid), fxr, "fx", e.on, p, 12.0) {
+                toggle = Some(e.uid);
+            }
+            let rr = Rect::from_min_size(pos2(hr.max.x - 130.0, hr.center().y - 13.0), vec2(58.0, 26.0));
+            if tap(ui, &format!("fxr{}", e.uid), rr, "Reset", false, p, 12.0) {
+                reset = Some(e.uid);
+            }
+            let rm = Rect::from_min_size(pos2(hr.max.x - 66.0, hr.center().y - 13.0), vec2(58.0, 26.0));
+            if tap(ui, &format!("fxm{}", e.uid), rm, "Remove", false, p, 12.0) {
+                remove = Some(e.uid);
+            }
+            ui.painter().with_clip_rect(Rect::from_min_max(pos2(fxr.max.x + 8.0, hr.min.y), pos2(rr.min.x - 6.0, hr.max.y))).text(pos2(fxr.max.x + 8.0, hr.center().y), Align2::LEFT_CENTER, &e.name, font(14.0), p.text);
+            for q in &e.params {
+                let v = vals.get(vi).cloned().unwrap_or(serde_json::Value::Null);
+                vi += 1;
+                match q.kind {
+                    1 | 2 | 3 => {
+                        let n = num_of(&v).unwrap_or(0.0);
+                        let (lo, hi) = if q.kind == 2 { (n.min(0.0) * 2.0, (n.abs() * 2.0).max(1.0)) } else { (q.lo, q.hi) };
+                        let frac = if hi > lo { ((n - lo) / (hi - lo)) as f32 } else { 0.0 };
+                        let shown = if q.kind == 3 { format!("{n:.0}\u{b0}") } else { format!("{:.*}", q.dec as usize, n) };
+                        let (rowr, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
+                        ui.add_space(6.0);
+                        let rowr = Rect::from_min_size(pos2(rowr.min.x + 14.0, rowr.min.y), rowr.size());
+                        if let Some(f) = big_slider(ui, &format!("fxp{}", q.uid), rowr, &q.name, &shown, frac, p) {
+                            edits.push((q.uid, json!(lo + (f as f64) * (hi - lo))));
+                        }
+                    }
+                    4 => {
+                        let arr = v.as_array().cloned().unwrap_or_default();
+                        let dims: [&str; 3] = ["X", "Y", "Z"];
+                        for (i, c) in arr.iter().enumerate().take(3) {
+                            let n = c.as_f64().unwrap_or(0.0);
+                            let (lo, hi) = match i {
+                                0 => (0.0f64.min(n), cw.max(n)),
+                                1 => (0.0f64.min(n), ch.max(n)),
+                                _ => (q.lo.min(n), q.hi.max(n)),
+                            };
+                            let frac = if hi > lo { ((n - lo) / (hi - lo)) as f32 } else { 0.0 };
+                            let (rowr, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
+                            ui.add_space(6.0);
+                            let rowr = Rect::from_min_size(pos2(rowr.min.x + 14.0, rowr.min.y), rowr.size());
+                            if let Some(f) = big_slider(ui, &format!("fxp{}{i}", q.uid), rowr, &format!("{} {}", q.name, dims[i]), &format!("{n:.0}"), frac, p) {
+                                let mut nv = arr.clone();
+                                while nv.len() <= i {
+                                    nv.push(json!(0.0));
+                                }
+                                nv[i] = json!(lo + (f as f64) * (hi - lo));
+                                edits.push((q.uid, json!(nv)));
+                            }
+                        }
+                    }
+                    5 => {
+                        let on = v.as_bool().unwrap_or(false);
+                        let (rowr, _) = ui.allocate_exact_size(vec2(w, 50.0), Sense::hover());
+                        ui.add_space(6.0);
+                        let rowr = Rect::from_min_size(pos2(rowr.min.x + 14.0, rowr.min.y), rowr.size());
+                        if state_row(ui, &format!("fxb{}", q.uid), rowr, &q.name, if on { "On" } else { "Off" }, on, p) {
+                            edits.push((q.uid, json!(!on)));
+                        }
+                    }
+                    _ => {
+                        let idx = v.as_f64().map(|x| x.round() as usize).unwrap_or(0).min(q.opts.len().saturating_sub(1));
+                        let label = q.opts.get(idx).cloned().unwrap_or_default();
+                        let (rowr, _) = ui.allocate_exact_size(vec2(w, 50.0), Sense::hover());
+                        ui.add_space(6.0);
+                        let rowr = Rect::from_min_size(pos2(rowr.min.x + 14.0, rowr.min.y), rowr.size());
+                        if state_row(ui, &format!("fxo{}", q.uid), rowr, &q.name, &label, false, p) {
+                            let next = if idx + 1 >= q.opts.len() { 0 } else { idx + 1 };
+                            edits.push((q.uid, json!(next as f64)));
+                        }
+                    }
+                }
+            }
+        }
+        ui.add_space(14.0);
+    });
+    for (uid, v) in edits {
+        if let Err(e) = crate::menus::invoke(app, &ctx, "prop.set", json!({"layer": lid, "prop": uid, "value": v})) {
+            app.ui.status = e;
+        }
+    }
+    if let Some(uid) = toggle {
+        if let Err(e) = crate::menus::invoke(app, &ctx, "effect.toggle", json!({"layer": lid, "effect": uid})) {
+            app.ui.status = e;
+        }
+    }
+    if let Some(uid) = reset {
+        if let Err(e) = crate::menus::invoke(app, &ctx, "effect.reset", json!({"layer": lid, "effect": uid})) {
+            app.ui.status = e;
+        }
+    }
+    if let Some(uid) = remove {
+        if let Err(e) = crate::menus::invoke(app, &ctx, "effect.remove", json!({"layer": lid, "effect": uid})) {
+            app.ui.status = e;
+        }
+    }
+}
+
 fn edit_tabs(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
     let p = pal(app);
     let labels = ["Properties", "Effect controls", "Text"];
@@ -1001,17 +1226,17 @@ fn edit_tabs(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
 }
 
 fn edit_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
-    if EDIT_TAB.load(Ordering::Relaxed) == 0 {
-        let p = pal(app);
-        property_sliders(app, ui, r, &p);
-        return;
+    match EDIT_TAB.load(Ordering::Relaxed) {
+        0 => {
+            let p = pal(app);
+            property_sliders(app, ui, r, &p);
+        }
+        1 => {
+            let p = pal(app);
+            fx_controls(app, ui, r, &p);
+        }
+        _ => panel(app, ui, PanelKind::Character, r),
     }
-    let kind = match EDIT_TAB.load(Ordering::Relaxed) {
-        1 => PanelKind::EffectControls,
-        2 => PanelKind::Character,
-        _ => PanelKind::Properties,
-    };
-    panel(app, ui, kind, r);
 }
 
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
@@ -1329,6 +1554,10 @@ mod nova_shell {
         click(&mut hz, "Edit");
         shot(&mut hz, &format!("{tag}-edit-sliders"));
         assert!(!hz.state().session.state.selected_layers.is_empty(), "no layer selected in Edit");
+        click(&mut hz, "Effect controls");
+        shot(&mut hz, &format!("{tag}-edit-fx"));
+        assert!(hz.query_by_label("nova:fx").is_some(), "Effect controls did not list the applied effect");
+        click(&mut hz, "Properties");
         hz.state_mut().ui.status.clear();
         click(&mut hz, "Preview");
         assert_eq!(current_page(), P_PREVIEW, "page after Preview click");
