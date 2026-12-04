@@ -122,6 +122,190 @@ fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32
     resp.clicked()
 }
 
+#[derive(Clone, Copy)]
+enum Ic {
+    Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
+    Save, Open, New, Export, Settings, Updates, About,
+}
+
+/// Small line icons drawn with the painter, so the shell needs no icon font or image files.
+fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
+    use egui::{Shape, Stroke};
+    let pt = ui.painter();
+    let u = s / 2.0;
+    let st = Stroke::new((s * 0.085).max(1.4), col);
+    let at = |x: f32, y: f32| pos2(c.x + x * u, c.y + y * u);
+    let poly = |v: &[(f32, f32)]| v.iter().map(|(x, y)| at(*x, *y)).collect::<Vec<_>>();
+    match ic {
+        Ic::Preview => {
+            pt.add(Shape::convex_polygon(poly(&[(-0.45, -0.7), (-0.45, 0.7), (0.75, 0.0)]), col, Stroke::NONE));
+        }
+        Ic::Layers => {
+            for dy in [-0.55_f32, 0.0, 0.55] {
+                pt.add(Shape::closed_line(poly(&[(0.0, dy - 0.38), (0.9, dy), (0.0, dy + 0.38), (-0.9, dy)]), st));
+            }
+        }
+        Ic::Edit => {
+            for (y, k) in [(-0.6_f32, -0.3_f32), (0.0, 0.4), (0.6, -0.1)] {
+                pt.line_segment([at(-0.9, y), at(0.9, y)], st);
+                pt.circle_filled(at(k, y), u * 0.24, col);
+            }
+        }
+        Ic::Effects => {
+            pt.add(Shape::closed_line(poly(&[(0.0, -0.95), (0.22, -0.22), (0.95, 0.0), (0.22, 0.22), (0.0, 0.95), (-0.22, 0.22), (-0.95, 0.0), (-0.22, -0.22)]), st));
+        }
+        Ic::Media => {
+            pt.add(Shape::closed_line(poly(&[(-0.9, -0.7), (0.9, -0.7), (0.9, 0.7), (-0.9, 0.7)]), st));
+            pt.add(Shape::line(poly(&[(-0.9, 0.5), (-0.3, -0.1), (0.1, 0.35), (0.4, 0.05), (0.9, 0.5)]), st));
+            pt.circle_filled(at(0.5, -0.3), u * 0.15, col);
+        }
+        Ic::More => {
+            for x in [-0.6_f32, 0.0, 0.6] {
+                pt.circle_filled(at(x, 0.0), u * 0.16, col);
+            }
+        }
+        Ic::Undo | Ic::Redo => {
+            let f = if matches!(ic, Ic::Redo) { -1.0 } else { 1.0 };
+            let pts: Vec<egui::Pos2> = (0..=10)
+                .map(|i| {
+                    let t = std::f32::consts::PI * 0.05 + std::f32::consts::PI * 0.8 * (i as f32 / 10.0);
+                    at(f * 0.7 * t.cos(), 0.15 - 0.7 * t.sin())
+                })
+                .collect();
+            pt.add(Shape::line(pts, st));
+            pt.add(Shape::convex_polygon(poly(&[(f * -0.95, 0.0), (f * -0.35, 0.0), (f * -0.65, 0.5)]), col, Stroke::NONE));
+        }
+        Ic::Plus => {
+            pt.line_segment([at(-0.8, 0.0), at(0.8, 0.0)], st);
+            pt.line_segment([at(0.0, -0.8), at(0.0, 0.8)], st);
+        }
+        Ic::Cube => {
+            pt.add(Shape::closed_line(poly(&[(0.0, -0.95), (0.85, -0.5), (0.85, 0.5), (0.0, 0.95), (-0.85, 0.5), (-0.85, -0.5)]), st));
+            pt.add(Shape::line(poly(&[(-0.85, -0.5), (0.0, 0.0), (0.85, -0.5)]), st));
+            pt.line_segment([at(0.0, 0.0), at(0.0, 0.95)], st);
+        }
+        Ic::Text => {
+            pt.line_segment([at(-0.7, -0.7), at(0.7, -0.7)], st);
+            pt.line_segment([at(0.0, -0.7), at(0.0, 0.8)], st);
+        }
+        Ic::Solid => {
+            pt.rect_filled(Rect::from_center_size(c, vec2(1.6 * u, 1.3 * u)), 3.0, col);
+        }
+        Ic::Null => {
+            pt.add(Shape::closed_line(poly(&[(-0.7, -0.7), (0.7, -0.7), (0.7, 0.7), (-0.7, 0.7)]), st));
+            pt.line_segment([at(-0.35, 0.0), at(0.35, 0.0)], st);
+            pt.line_segment([at(0.0, -0.35), at(0.0, 0.35)], st);
+        }
+        Ic::Footage => {
+            pt.add(Shape::closed_line(poly(&[(-0.9, -0.65), (0.9, -0.65), (0.9, 0.65), (-0.9, 0.65)]), st));
+            pt.add(Shape::convex_polygon(poly(&[(-0.25, -0.3), (-0.25, 0.3), (0.35, 0.0)]), col, Stroke::NONE));
+        }
+        Ic::Comp => {
+            pt.add(Shape::closed_line(poly(&[(-0.9, -0.2), (0.3, -0.2), (0.3, 0.8), (-0.9, 0.8)]), st));
+            pt.add(Shape::closed_line(poly(&[(-0.3, -0.8), (0.9, -0.8), (0.9, 0.2), (-0.3, 0.2)]), st));
+        }
+        Ic::Save => {
+            pt.add(Shape::closed_line(poly(&[(-0.8, -0.8), (0.55, -0.8), (0.8, -0.55), (0.8, 0.8), (-0.8, 0.8)]), st));
+            pt.add(Shape::closed_line(poly(&[(-0.4, 0.8), (-0.4, 0.2), (0.4, 0.2), (0.4, 0.8)]), st));
+            pt.line_segment([at(-0.4, -0.8), at(-0.4, -0.35)], st);
+            pt.line_segment([at(-0.4, -0.35), at(0.3, -0.35)], st);
+        }
+        Ic::Open => {
+            pt.add(Shape::line(poly(&[(-0.9, 0.75), (-0.9, -0.65), (-0.25, -0.65), (0.0, -0.35), (0.8, -0.35), (0.8, 0.75), (-0.9, 0.75)]), st));
+        }
+        Ic::New => {
+            pt.add(Shape::line(poly(&[(-0.65, -0.9), (0.25, -0.9), (0.7, -0.45), (0.7, 0.9), (-0.65, 0.9), (-0.65, -0.9)]), st));
+            pt.line_segment([at(0.0, 0.0), at(0.0, 0.6)], st);
+            pt.line_segment([at(-0.3, 0.3), at(0.3, 0.3)], st);
+        }
+        Ic::Export => {
+            pt.line_segment([at(0.0, 0.5), at(0.0, -0.8)], st);
+            pt.add(Shape::line(poly(&[(-0.4, -0.4), (0.0, -0.85), (0.4, -0.4)]), st));
+            pt.add(Shape::line(poly(&[(-0.8, 0.1), (-0.8, 0.8), (0.8, 0.8), (0.8, 0.1)]), st));
+        }
+        Ic::Settings => {
+            pt.circle_stroke(c, u * 0.38, st);
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                pt.line_segment([at(0.62 * a.cos(), 0.62 * a.sin()), at(0.92 * a.cos(), 0.92 * a.sin())], st);
+            }
+        }
+        Ic::Updates => {
+            pt.line_segment([at(0.0, -0.85), at(0.0, 0.45)], st);
+            pt.add(Shape::line(poly(&[(-0.45, 0.05), (0.0, 0.5), (0.45, 0.05)]), st));
+            pt.line_segment([at(-0.8, 0.85), at(0.8, 0.85)], st);
+        }
+        Ic::About => {
+            pt.circle_stroke(c, u * 0.9, st);
+            pt.circle_filled(at(0.0, -0.4), u * 0.11, col);
+            pt.line_segment([at(0.0, -0.1), at(0.0, 0.5)], st);
+        }
+    }
+}
+
+/// The Nova Motion mark: an accent rounded square with a white N.
+fn logo_mark(ui: &Ui, c: egui::Pos2, size: f32, p: &Pal) {
+    let r = Rect::from_center_size(c, vec2(size, size));
+    ui.painter().rect_filled(r, size * 0.28, p.accent);
+    ui.painter().text(c + vec2(0.0, -size * 0.02), Align2::CENTER_CENTER, "N", FontId::proportional(size * 0.62), Color32::WHITE);
+}
+
+/// A tab with an icon above its label (bottom bar on phones, side rail on tablets).
+fn nav_tab(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, on: bool, p: &Pal) -> bool {
+    let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    let icon_c = pos2(r.center().x, r.min.y + r.height() * 0.38);
+    if on {
+        ui.painter().rect_filled(Rect::from_center_size(icon_c, vec2(54.0, 30.0)), 15.0, p.accent.gamma_multiply(0.30));
+    } else if resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(Rect::from_center_size(icon_c, vec2(54.0, 30.0)), 15.0, p.line);
+    }
+    let col = if on { p.accent } else { p.dim };
+    draw_icon(ui, ic, icon_c, 20.0, col);
+    ui.painter().text(pos2(r.center().x, r.max.y - r.height() * 0.2), Align2::CENTER_CENTER, label, font(11.5), if on { p.text } else { p.dim });
+    resp.clicked()
+}
+
+/// A round icon button for the top bar.
+fn icon_btn(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, filled: bool, p: &Pal) -> bool {
+    let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    let rad = r.height().min(r.width()) * 0.42;
+    if filled {
+        let fill = if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.8) } else { p.accent };
+        ui.painter().circle_filled(r.center(), rad, fill);
+        draw_icon(ui, ic, r.center(), rad * 1.1, Color32::WHITE);
+    } else {
+        if resp.is_pointer_button_down_on() {
+            ui.painter().circle_filled(r.center(), rad, p.line);
+        }
+        draw_icon(ui, ic, r.center(), rad * 1.0, p.text);
+    }
+    resp.clicked()
+}
+
+/// A card with an icon, a title and a short hint. Returns true when tapped.
+fn card_row(ui: &mut Ui, id: &str, r: Rect, label: &str, title: &str, hint: &str, ic: Ic, primary: bool, p: &Pal) -> bool {
+    let resp = ui.interact(r, egui::Id::new(("nova-card", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    let base = if primary { p.accent } else { p.card };
+    let fill = if resp.is_pointer_button_down_on() { base.gamma_multiply(0.85) } else { base };
+    ui.painter().rect_filled(r, 16.0, fill);
+    let ib = Rect::from_center_size(pos2(r.min.x + 16.0 + 22.0, r.center().y), vec2(44.0, 44.0));
+    let (bg, fg) = if primary { (Color32::from_white_alpha(40), Color32::WHITE) } else { (p.accent.gamma_multiply(0.22), p.accent) };
+    ui.painter().rect_filled(ib, 13.0, bg);
+    draw_icon(ui, ic, ib.center(), 22.0, fg);
+    let tc = if primary { Color32::WHITE } else { p.text };
+    let hc = if primary { Color32::from_white_alpha(200) } else { p.dim };
+    if hint.is_empty() {
+        ui.painter().text(pos2(ib.max.x + 14.0, r.center().y), Align2::LEFT_CENTER, title, font(16.0), tc);
+    } else {
+        ui.painter().text(pos2(ib.max.x + 14.0, r.center().y - 9.0), Align2::LEFT_CENTER, title, font(16.0), tc);
+        ui.painter().text(pos2(ib.max.x + 14.0, r.center().y + 11.0), Align2::LEFT_CENTER, hint, font(12.0), hc);
+    }
+    resp.clicked()
+}
+
 fn run(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str) {
     if let Err(e) = crate::menus::invoke(app, ctx, id, json!({})) {
         app.ui.status = e;
@@ -136,27 +320,29 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     let phone = look == Look::Phone;
     ui.painter().rect_filled(full, 0.0, p.bg);
 
-    let bar_h = if phone { 52.0 } else { 60.0 };
+    let bar_h = if phone { 56.0 } else { 62.0 };
     let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_h));
     ui.painter().rect_filled(bar, 0.0, p.bar);
-    ui.painter().text(pos2(bar.min.x + 16.0, bar.center().y), Align2::LEFT_CENTER, APP_NAME, font(if phone { 18.0 } else { 20.0 }), p.text);
-    let btn = if phone { 46.0 } else { 52.0 };
+    logo_mark(ui, pos2(bar.min.x + 16.0 + 15.0, bar.center().y), 30.0, &p);
+    ui.painter().text(pos2(bar.min.x + 16.0 + 30.0 + 10.0, bar.center().y), Align2::LEFT_CENTER, APP_NAME, font(if phone { 18.0 } else { 20.0 }), p.text);
+    let btn = 48.0;
     let mut x = bar.max.x - 6.0 - btn;
     if !app.ui.start_screen {
-        if tap(ui, "add", Rect::from_min_size(pos2(x, bar.min.y + 4.0), vec2(btn, bar_h - 8.0)), "+", false, &p, 26.0) {
+        if icon_btn(ui, "add", Rect::from_min_size(pos2(x, bar.min.y + 4.0), vec2(btn, bar_h - 8.0)), "+", Ic::Plus, true, &p) {
             SHEET.store(1, Ordering::Relaxed);
         }
         x -= btn;
-        if tap(ui, "redo", Rect::from_min_size(pos2(x, bar.min.y + 4.0), vec2(btn, bar_h - 8.0)), "Redo", false, &p, 12.0) {
+        if icon_btn(ui, "redo", Rect::from_min_size(pos2(x, bar.min.y + 4.0), vec2(btn, bar_h - 8.0)), "Redo", Ic::Redo, false, &p) {
             run(app, &ctx, "edit.redo");
         }
         x -= btn;
-        if tap(ui, "undo", Rect::from_min_size(pos2(x, bar.min.y + 4.0), vec2(btn, bar_h - 8.0)), "Undo", false, &p, 12.0) {
+        if icon_btn(ui, "undo", Rect::from_min_size(pos2(x, bar.min.y + 4.0), vec2(btn, bar_h - 8.0)), "Undo", Ic::Undo, false, &p) {
             run(app, &ctx, "edit.undo");
         }
     }
+    ui.painter().line_segment([pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)], egui::Stroke::new(1.0, p.line));
 
-    let nav_h = if phone { 58.0 } else { 0.0 };
+    let nav_h = if phone { 64.0 } else { 0.0 };
     let rail_w = if phone { 0.0 } else { 92.0 };
     let body = Rect::from_min_max(pos2(full.min.x + rail_w, bar.max.y), pos2(full.max.x, full.max.y - nav_h));
 
@@ -174,25 +360,34 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     }
 
     // Navigation: bottom bar on phones, a side rail on tablets.
-    let items: [(&str, u8); 6] = [("Preview", P_PREVIEW), ("Layers", P_LAYERS), ("Edit", P_EDIT), ("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)];
+    let items: [(&str, u8, Ic); 6] = [
+        ("Preview", P_PREVIEW, Ic::Preview),
+        ("Layers", P_LAYERS, Ic::Layers),
+        ("Edit", P_EDIT, Ic::Edit),
+        ("Effects", P_EFFECTS, Ic::Effects),
+        ("Media", P_MEDIA, Ic::Media),
+        ("More", P_MORE, Ic::More),
+    ];
     if phone {
         let nav = Rect::from_min_max(pos2(full.min.x, full.max.y - nav_h), full.max);
         ui.painter().rect_filled(nav, 0.0, p.bar);
+        ui.painter().line_segment([nav.min, pos2(nav.max.x, nav.min.y)], egui::Stroke::new(1.0, p.line));
         let w = nav.width() / items.len() as f32;
-        for (i, (label, id)) in items.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(nav.min.x + w * i as f32, nav.min.y), vec2(w, nav_h));
+        for (i, (label, id, ic)) in items.iter().enumerate() {
+            let r = Rect::from_min_size(pos2(nav.min.x + w * i as f32, nav.min.y + 2.0), vec2(w, nav_h - 2.0));
             let on = page == *id || (*id == P_MORE && page >= P_SETTINGS);
-            if tap(ui, &format!("nav{id}"), r, label, on, &p, 12.5) {
+            if nav_tab(ui, &format!("nav{id}"), r, label, *ic, on, &p) {
                 PAGE.store(*id, Ordering::Relaxed);
             }
         }
     } else {
         let rail = Rect::from_min_max(pos2(full.min.x, bar.max.y), pos2(full.min.x + rail_w, full.max.y));
         ui.painter().rect_filled(rail, 0.0, p.bar);
-        for (i, (label, id)) in items.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(rail.min.x + 4.0, rail.min.y + 8.0 + 62.0 * i as f32), vec2(rail_w - 8.0, 56.0));
+        ui.painter().line_segment([pos2(rail.max.x, rail.min.y), rail.max], egui::Stroke::new(1.0, p.line));
+        for (i, (label, id, ic)) in items.iter().enumerate() {
+            let r = Rect::from_min_size(pos2(rail.min.x + 4.0, rail.min.y + 8.0 + 68.0 * i as f32), vec2(rail_w - 8.0, 64.0));
             let on = page == *id || (*id == P_MORE && page >= P_SETTINGS);
-            if tap(ui, &format!("nav{id}"), r, label, on, &p, 13.0) {
+            if nav_tab(ui, &format!("nav{id}"), r, label, *ic, on, &p) {
                 PAGE.store(*id, Ordering::Relaxed);
             }
         }
@@ -294,25 +489,28 @@ fn edit_pages(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect) {
 
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
     let ctx = ui.ctx().clone();
-    let short = body.height() < 480.0;
+    let short = body.height() < 520.0;
     let w = (body.width() - 32.0).min(520.0);
     let x = body.center().x - w / 2.0;
-    let mut y = body.min.y + if short { 8.0 } else if phone { 28.0 } else { 56.0 };
+    let mut y = body.min.y + if short { 8.0 } else { 22.0 };
     if !short {
+        logo_mark(ui, pos2(body.center().x, y + 34.0), 68.0, p);
+        y += 82.0;
         ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Make motion graphics", font(if phone { 24.0 } else { 30.0 }), p.text);
-        y += if phone { 44.0 } else { 56.0 };
+        y += if phone { 36.0 } else { 44.0 };
         ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(14.0), p.dim);
-        y += 48.0;
+        y += 40.0;
     }
-    let (bh, gap) = if short { (40.0, 48.0) } else { (56.0, 68.0) };
-    for (label, cmd, primary) in [("New project", "file.newProject", true), ("Open project", "file.open", false), ("New composition", "app.newComp", false)] {
+    let (bh, gap) = if short { (50.0, 56.0) } else { (72.0, 82.0) };
+    let cards: [(&str, &str, &str, &str, Ic, bool); 3] = [
+        ("New project", "file.newProject", "New project", "Start with an empty composition", Ic::New, true),
+        ("Open project", "file.open", "Open project", "Continue a saved project", Ic::Open, false),
+        ("New composition", "app.newComp", "New composition", "Set size, length and frame rate", Ic::Comp, false),
+    ];
+    for (label, cmd, title, hint, ic, primary) in cards {
         let r = Rect::from_min_size(pos2(x, y), vec2(w, bh));
-        let resp = ui.interact(r, egui::Id::new(("home", cmd)), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-        let fill = if primary { p.accent } else { p.card };
-        ui.painter().rect_filled(r, 14.0, if resp.hovered() { fill.gamma_multiply(1.1) } else { fill });
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(16.0), if primary { Color32::WHITE } else { p.text });
-        if resp.clicked() {
+        let hint = if short { "" } else { hint };
+        if card_row(ui, cmd, r, label, title, hint, ic, primary, p) {
             match crate::menus::invoke(app, &ctx, cmd, json!({})) {
                 Err(e) => app.ui.status = e,
                 Ok(r) if crate::menus::waits_on_dialog(&r) => {}
@@ -321,12 +519,13 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         }
         y += gap;
     }
-    y += if short { 0.0 } else { 8.0 };
-    let r = Rect::from_min_size(pos2(x, y), vec2(w, 44.0));
-    if tap(ui, "home-settings", Rect::from_min_size(r.min, vec2(w / 2.0, 44.0)), "Settings", false, p, 14.0) {
+    y += if short { 0.0 } else { 6.0 };
+    let half = (w - 10.0) / 2.0;
+    let ch = if short { 44.0 } else { 52.0 };
+    if card_row(ui, "home-settings", Rect::from_min_size(pos2(x, y), vec2(half, ch)), "Settings", "Settings", "", Ic::Settings, false, p) {
         PAGE.store(P_SETTINGS, Ordering::Relaxed);
     }
-    if tap(ui, "home-updates", Rect::from_min_size(pos2(r.min.x + w / 2.0, r.min.y), vec2(w / 2.0, 44.0)), "Updates", false, p, 14.0) {
+    if card_row(ui, "home-updates", Rect::from_min_size(pos2(x + half + 10.0, y), vec2(half, ch)), "Updates", "Updates", "", Ic::Updates, false, p) {
         PAGE.store(P_UPDATES, Ordering::Relaxed);
     }
 }
@@ -366,26 +565,23 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let tw = (body.width() - 32.0).min(if two { 760.0 } else { 520.0 });
     let w = if two { (tw - 12.0) / 2.0 } else { tw };
     let x0 = body.center().x - tw / 2.0;
-    let y0 = body.min.y + if two { 8.0 } else { 16.0 };
-    let rh = if two { 44.0 } else { 52.0 };
-    let step = if two { 52.0 } else { 60.0 };
-    let rows: [(&str, &str); 7] = [
-        ("Save project", "file.save"),
-        ("Open project", "file.open"),
-        ("New project", "file.newProject"),
-        ("Export / render", "@render"),
-        ("Settings", "@settings"),
-        ("Updates", "@updates"),
-        ("About", "@about"),
+    let y0 = body.min.y + if two { 8.0 } else { 14.0 };
+    let rh = if two { 46.0 } else { 66.0 };
+    let step = if two { 54.0 } else { 76.0 };
+    let rows: [(&str, &str, &str, Ic, &str); 7] = [
+        ("Save project", "file.save", "Save to this device", Ic::Save, "file.save"),
+        ("Open project", "file.open", "Open a saved project", Ic::Open, "file.open"),
+        ("New project", "file.newProject", "Start from scratch", Ic::New, "file.newProject"),
+        ("Export / render", "@render", "Add to the render queue", Ic::Export, "@render"),
+        ("Settings", "@settings", "Layout, orientation, fullscreen", Ic::Settings, "@settings"),
+        ("Updates", "@updates", "Version and new releases", Ic::Updates, "@updates"),
+        ("About", "@about", "Credits and licenses", Ic::About, "@about"),
     ];
-    for (i, (label, cmd)) in rows.into_iter().enumerate() {
+    for (i, (label, _k, hint, ic, cmd)) in rows.into_iter().enumerate() {
         let (cx, cy) = if two { (x0 + (i % 2) as f32 * (w + 12.0), y0 + (i / 2) as f32 * step) } else { (x0, y0 + i as f32 * step) };
         let r = Rect::from_min_size(pos2(cx, cy), vec2(w, rh));
-        let resp = ui.interact(r, egui::Id::new(("more", cmd)), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-        ui.painter().rect_filled(r, 12.0, if resp.hovered() { p.line } else { p.card });
-        ui.painter().text(r.left_center() + vec2(16.0, 0.0), Align2::LEFT_CENTER, label, font(15.0), p.text);
-        if resp.clicked() {
+        let hint = if two { "" } else { hint };
+        if card_row(ui, cmd, r, label, label, hint, ic, false, p) {
             match cmd {
                 "@render" => {
                     app.show_panel(PanelKind::RenderQueue);
@@ -452,33 +648,44 @@ fn about_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     });
 }
 
-/// The + sheet: things to add to the current composition, 3D objects first.
+/// The + sheet: things to add to the current composition, 3D objects first, as big tiles.
 fn add_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, phone: bool) {
     let ctx = ui.ctx().clone();
     let scrim = ui.interact(full, egui::Id::new("nova-scrim"), Sense::click());
-    ui.painter().rect_filled(full, 0.0, Color32::from_black_alpha(140));
-    let w = (full.width() - 24.0).min(460.0);
-    let h = 6.0 * 58.0 + 70.0;
+    ui.painter().rect_filled(full, 0.0, Color32::from_black_alpha(150));
+    let w = (full.width() - 24.0).min(520.0);
+    let cols = if w > 440.0 { 3 } else { 2 };
+    let rows = 6 / cols;
+    let tile_h = 92.0;
+    let h = 56.0 + rows as f32 * (tile_h + 10.0) + 6.0;
     let x = if phone { full.center().x - w / 2.0 } else { full.max.x - w - 12.0 };
     let r = Rect::from_min_size(pos2(x, full.min.y + 62.0), vec2(w, h));
-    ui.painter().rect_filled(r, 16.0, p.card);
-    ui.painter().text(r.min + vec2(16.0, 14.0), Align2::LEFT_TOP, "Add", font(17.0), p.text);
-    let items: [(&str, &str); 6] = [
-        ("3D object (cube, sphere, ...)", "@primitive"),
-        ("Text", "layer.newText"),
-        ("Solid (colour layer)", "layer.newSolid"),
-        ("Null object", "layer.newNull"),
-        ("Footage (video, image, audio)", "file.import"),
-        ("New composition", "app.newComp"),
+    ui.painter().rect_filled(r, 20.0, p.bar);
+    ui.painter().text(r.min + vec2(18.0, 16.0), Align2::LEFT_TOP, "Add to composition", font(17.0), p.text);
+    let items: [(&str, &str, &str, Ic); 6] = [
+        ("3D object (cube, sphere, ...)", "@primitive", "3D object", Ic::Cube),
+        ("Text", "layer.newText", "Text", Ic::Text),
+        ("Solid (colour layer)", "layer.newSolid", "Solid", Ic::Solid),
+        ("Null object", "layer.newNull", "Null", Ic::Null),
+        ("Footage (video, image, audio)", "file.import", "Footage", Ic::Footage),
+        ("New composition", "app.newComp", "Composition", Ic::Comp),
     ];
-    let mut y = r.min.y + 50.0;
+    let tw = (w - 24.0 - 10.0 * (cols as f32 - 1.0)) / cols as f32;
     let mut picked: Option<&str> = None;
-    for (label, cmd) in items {
-        let rr = Rect::from_min_size(pos2(r.min.x + 8.0, y), vec2(w - 16.0, 52.0));
-        if tap(ui, &format!("add-{cmd}"), rr, label, false, p, 15.0) {
+    for (i, (label, cmd, title, ic)) in items.iter().enumerate() {
+        let tx = r.min.x + 12.0 + (i % cols) as f32 * (tw + 10.0);
+        let ty = r.min.y + 52.0 + (i / cols) as f32 * (tile_h + 10.0);
+        let rr = Rect::from_min_size(pos2(tx, ty), vec2(tw, tile_h));
+        let resp = ui.interact(rr, egui::Id::new(("nova-tile", *cmd)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        let first = i == 0;
+        let base = if first { p.accent.gamma_multiply(0.35) } else { p.card };
+        ui.painter().rect_filled(rr, 16.0, if resp.is_pointer_button_down_on() { base.gamma_multiply(1.3) } else { base });
+        draw_icon(ui, *ic, pos2(rr.center().x, rr.min.y + 34.0), 28.0, if first { p.accent } else { p.text });
+        ui.painter().text(pos2(rr.center().x, rr.max.y - 20.0), Align2::CENTER_CENTER, *title, font(14.0), p.text);
+        if resp.clicked() {
             picked = Some(cmd);
         }
-        y += 58.0;
     }
     if let Some(cmd) = picked {
         SHEET.store(0, Ordering::Relaxed);
