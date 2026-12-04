@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.replica/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.pem
+*.p12
+*.key
+.env
+.env.*
+local.properties
+.gradle/
+build/
+.cxx/
+captures/
+.idea/
+# fetched by scripts/ (not stored in git)
+android/app/src/main/cpp/whisper.cpp/
+android/app/src/main/assets/models/*.bin
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/

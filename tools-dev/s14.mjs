@@ -1,0 +1,12 @@
+import {chromium} from 'playwright';
+const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+const p=await b.newPage({viewport:{width:360,height:820},deviceScaleFactor:1});
+p.on('pageerror',e=>console.log('ERR',e.message));
+await p.addInitScript(()=>{if(!localStorage.getItem('prj'))localStorage.setItem('prj',JSON.stringify([{id:1,name:'رحلة القاهرة.mp4',path:null,caps:[{t:'a',a:0,b:1}],speed:1,ov:null,ts:Date.now()-7200000},{id:2,name:'مشروع خريطة',path:null,caps:[],speed:1,ov:null,ts:Date.now()-90000000}]))});
+await p.goto('http://localhost:5173/');await p.waitForTimeout(3300);
+await p.screenshot({path:'/tmp/h1.png'});
+await p.click('#pj');await p.waitForTimeout(500);await p.screenshot({path:'/tmp/pj.png'});
+await p.click('[data-d="2"]');console.log('after del',await p.$$eval('.pj',e=>e.length));
+await p.click('#ab');await p.waitForTimeout(500);await p.screenshot({path:'/tmp/ab.png'});
+await p.click('#pj');await p.click('[data-o="1"]');await p.waitForTimeout(800);console.log('editor open',!!(await p.$('#ex')));
+await b.close();
