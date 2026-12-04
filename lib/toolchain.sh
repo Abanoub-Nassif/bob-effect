@@ -309,5 +309,7 @@ init_toolchain() {
     export GIT_LFS_SKIP_SMUDGE=1
     git config --global core.quotePath false 2>/dev/null || true
     # Ensure bindgen and clang use versioned target triples on NDK 27+ / 30+.
-    export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android28 ${BINDGEN_EXTRA_CLANG_ARGS:-}"
+    if [[ "${NOVA_ABIS:-arm64}" != "both" ]]; then
+        export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android28 ${BINDGEN_EXTRA_CLANG_ARGS:-}"
+    fi
 }

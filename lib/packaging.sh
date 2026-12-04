@@ -104,7 +104,12 @@ build_native_library() {
     fi
 
     export RUST_FONTCONFIG_DLOPEN=1
-    echo "  -> building the native library with cargo-ndk (arm64-v8a, API $MIN_SDK)"
+    # NOVA_ABIS=both also builds 32-bit armv7 (armeabi-v7a) next to arm64-v8a.
+    local NDK_T="-t arm64-v8a"
+    if [[ "${NOVA_ABIS:-arm64}" == "both" ]]; then
+        NDK_T="-t arm64-v8a -t armeabi-v7a"
+    fi
+    echo "  -> building the native library with cargo-ndk ($NDK_T, API $MIN_SDK)"
     rm -rf "$ANDROID_DIR/jniLibs"
 
     # For apps using path dependencies from workspace root
@@ -121,21 +126,21 @@ build_native_library() {
         local ndk_package="$APP-android"
         local ndk_manifest="$ROOT/$SRC/Cargo.toml"
         if [[ "$MODE" == "release" ]]; then
-            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build --release $ndk_jobs -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
+            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build --release $ndk_jobs -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
                 fail "Release native build failed. Log: $ROOT/$LOG"
             fi
         else
-            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build $ndk_jobs -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
+            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build $ndk_jobs -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
                 fail "Debug native build failed. Log: $ROOT/$LOG"
             fi
         fi
     else
         if [[ "$MODE" == "release" ]]; then
-            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build --release $ndk_jobs 2>&1 | tee "$ROOT/$LOG"; then
+            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build --release $ndk_jobs 2>&1 | tee "$ROOT/$LOG"; then
                 fail "Release native build failed. Log: $ROOT/$LOG"
             fi
         else
-            if ! cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build $ndk_jobs 2>&1 | tee "$ROOT/$LOG"; then
+            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build $ndk_jobs 2>&1 | tee "$ROOT/$LOG"; then
                 fail "Debug native build failed. Log: $ROOT/$LOG"
             fi
         fi
@@ -146,13 +151,17 @@ build_native_library() {
     needs_libcxx="$(find "$ANDROID_DIR/jniLibs" -name "*.so" -exec readelf -d {} + 2>/dev/null | grep 'Shared library: \[libc++_shared\.so\]' || true)"
     if [[ -n "$needs_libcxx" ]]; then
         echo "  -> bundling libc++_shared.so from NDK..."
-        local libcxx="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
-        if [[ -f "$libcxx" ]]; then
-            mkdir -p "$ANDROID_DIR/jniLibs/arm64-v8a"
-            cp -f "$libcxx" "$ANDROID_DIR/jniLibs/arm64-v8a/libc++_shared.so"
-        else
-            echo "  -> WARNING: the NDK has no libc++_shared.so; the app will not start" >&2
-        fi
+        local abi triple libcxx
+        for abi in arm64-v8a armeabi-v7a; do
+            [[ -d "$ANDROID_DIR/jniLibs/$abi" ]] || continue
+            if [[ "$abi" == "arm64-v8a" ]]; then triple="aarch64-linux-android"; else triple="arm-linux-androideabi"; fi
+            libcxx="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/libc++_shared.so"
+            if [[ -f "$libcxx" ]]; then
+                cp -f "$libcxx" "$ANDROID_DIR/jniLibs/$abi/libc++_shared.so"
+            else
+                echo "  -> WARNING: the NDK has no libc++_shared.so for $abi; the app will not start" >&2
+            fi
+        done
     fi
 }
 

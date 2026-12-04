@@ -7,6 +7,11 @@ on:
         default: release
         type: choice
         options: [release, debug]
+      abis:
+        description: arm64 only, or both (arm64 + 32-bit armv7)
+        default: arm64
+        type: choice
+        options: [arm64, both]
       source:
         description: upstream source (stable or main)
         default: stable
@@ -28,7 +33,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi
           rustc --version
       - uses: actions/cache@v4
         with:
@@ -44,6 +49,7 @@ jobs:
           ARTCRAFT_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           ARTCRAFT_KEY_ALIAS: novamotion
           CI: 'true'
+          NOVA_ABIS: ${{ inputs.abis }}
         run: |
           mkdir -p keys
           if [ "${{ inputs.mode }}" = "debug" ]; then S=build-debug.sh; else S=build.sh; fi
