@@ -16,6 +16,7 @@ static ORIENT: AtomicU8 = AtomicU8::new(0);
 static PAGE: AtomicU8 = AtomicU8::new(0);
 static SHEET: AtomicU8 = AtomicU8::new(0);
 static EDIT_TAB: AtomicU8 = AtomicU8::new(0);
+static FULL_TL: AtomicU8 = AtomicU8::new(0);
 
 pub const APP_NAME: &str = "Nova Motion";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -437,7 +438,11 @@ fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look:
     }
     panel(app, ui, viewer, vr);
     transport(app, ui, br, &p);
-    panel(app, ui, PanelKind::Timeline, tr);
+    if FULL_TL.load(Ordering::Relaxed) == 1 {
+        panel(app, ui, PanelKind::Timeline, tr);
+    } else {
+        touch_timeline(app, ui, tr, &p);
+    }
     match page {
         P_LAYERS => layer_cards(app, ui, tool, &p),
         P_EDIT => {
@@ -558,7 +563,13 @@ fn transport(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let tx = br.max.x + 10.0;
     ui.painter().text(pos2(tx, r.center().y), Align2::LEFT_CENTER, format!("{} / {}", clock(now_s), clock(dur_s)), font(12.5), p.dim);
     let sx0 = tx + 112.0;
-    let sx1 = r.max.x - 18.0;
+    let full = FULL_TL.load(Ordering::Relaxed) == 1;
+    let tl_label = if full { "Simple" } else { "Full" };
+    let fr = Rect::from_min_size(pos2(r.max.x - 66.0, r.center().y - 17.0), vec2(56.0, 34.0));
+    if pill(ui, "fulltl", fr, tl_label, p) {
+        FULL_TL.store(if full { 0 } else { 1 }, Ordering::Relaxed);
+    }
+    let sx1 = r.max.x - 82.0;
     if sx1 - sx0 > 40.0 && dur_s > 0.0 {
         let sr = Rect::from_min_max(pos2(sx0 - 8.0, r.center().y - 18.0), pos2(sx1 + 8.0, r.center().y + 18.0));
         let sresp = ui.interact(sr, egui::Id::new(("nova", "scrub")), Sense::click_and_drag());
@@ -655,6 +666,166 @@ fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
+const CLIP_HUES: [(u8, u8, u8); 5] = [(75, 127, 224), (255, 130, 100), (138, 92, 255), (63, 212, 160), (216, 160, 63)];
+
+/// A drawn, touch-friendly timeline: ruler, one coloured bar per layer, white playhead.
+/// Tap a bar to select the layer, drag anywhere to move the playhead.
+fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let (dur, rows): (f64, Vec<(effectcraft_engine::project::LayerId, String, f64, f64)>) = match app.session.active_comp() {
+        Some(c) => (c.duration.seconds().max(0.01), c.layers.iter().map(|l| (l.id, l.name.clone(), l.in_point.seconds(), l.out_point.seconds())).collect()),
+        None => return,
+    };
+    let now = app.session.time().seconds();
+    let selected = app.session.state.selected_layers.clone();
+    ui.painter().rect_filled(r, 12.0, p.card);
+    let x0 = r.min.x + 10.0;
+    let x1 = r.max.x - 10.0;
+    let tx = |t: f64| x0 + ((t / dur).clamp(0.0, 1.0) as f32) * (x1 - x0);
+    let ruler_h = 20.0;
+    // Ruler ticks: about one label every 70 px.
+    let steps = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0];
+    let step = steps.iter().copied().find(|s| ((*s / dur) as f32) * (x1 - x0) >= 70.0).unwrap_or(60.0);
+    let mut t = 0.0;
+    while t <= dur + 1e-6 {
+        let x = tx(t);
+        ui.painter().line_segment([pos2(x, r.min.y + 12.0), pos2(x, r.min.y + ruler_h)], egui::Stroke::new(1.0, p.line));
+        ui.painter().text(pos2(x + 3.0, r.min.y + 3.0), Align2::LEFT_TOP, clock(t), font(9.5), p.dim);
+        t += step;
+    }
+    let n = rows.len().max(1) as f32;
+    let area_h = r.height() - ruler_h - 6.0;
+    let row_h = (area_h / n).clamp(14.0, 30.0);
+    let mut hit: Vec<(Rect, effectcraft_engine::project::LayerId)> = Vec::new();
+    for (i, (id, name, a, b)) in rows.iter().enumerate() {
+        let y = r.min.y + ruler_h + 4.0 + i as f32 * (row_h + 3.0);
+        if y + row_h > r.max.y {
+            break;
+        }
+        let (cr, cg, cb) = CLIP_HUES[i % CLIP_HUES.len()];
+        let col = Color32::from_rgb(cr, cg, cb);
+        let rect = Rect::from_min_max(pos2(tx(*a), y), pos2(tx(*b).max(tx(*a) + 6.0), y + row_h));
+        ui.painter().rect_filled(rect, 7.0, col);
+        if selected.contains(id) {
+            ui.painter().rect_stroke(rect, 7.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
+        }
+        ui.painter().with_clip_rect(rect).text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, name, font((row_h * 0.45).clamp(9.0, 12.0)), Color32::WHITE);
+        hit.push((rect, *id));
+    }
+    let resp = ui.interact(r, egui::Id::new(("nova", "tl")), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y("Timeline")));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        if resp.clicked() {
+            if let Some((_, id)) = hit.iter().find(|(rc, _)| rc.expand2(vec2(0.0, 1.5)).contains(pos)) {
+                app.session.state.selected_layers = vec![*id];
+            }
+        }
+        if resp.dragged() || resp.clicked() {
+            let f = ((pos.x - x0) / (x1 - x0)).clamp(0.0, 1.0) as f64;
+            if app.playback.playing {
+                let ctx = ui.ctx().clone();
+                run(app, &ctx, "playback.toggle");
+            }
+            app.session.set_time(effectcraft_time::Tick::from_seconds_f64(f * dur));
+        }
+    }
+    let px = tx(now);
+    ui.painter().line_segment([pos2(px, r.min.y + 4.0), pos2(px, r.max.y - 4.0)], egui::Stroke::new(2.0, Color32::WHITE));
+    ui.painter().circle_filled(pos2(px, r.min.y + 6.0), 5.0, Color32::WHITE);
+}
+
+fn get_f(app: &mut EffectcraftApp, lid: u64, path: &str) -> Option<Vec<f64>> {
+    let v = app.session.execute("prop.get", json!({"layer": lid, "path": path})).ok()?;
+    let v = v.get("value")?;
+    if let Some(a) = v.as_array() {
+        Some(a.iter().filter_map(|x| x.as_f64()).collect())
+    } else {
+        v.as_f64().map(|x| vec![x])
+    }
+}
+
+fn set_f(app: &mut EffectcraftApp, lid: u64, path: &str, val: serde_json::Value) {
+    if let Err(e) = app.session.execute("prop.set", json!({"layer": lid, "path": path, "value": val})) {
+        app.ui.status = e.to_string();
+    }
+}
+
+/// One big touch slider. Returns the new 0..1 position when dragged or tapped.
+fn big_slider(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, frac: f32, p: &Pal) -> Option<f32> {
+    ui.painter().rect_filled(r, 14.0, p.card);
+    ui.painter().text(pos2(r.min.x + 14.0, r.min.y + 10.0), Align2::LEFT_TOP, name, font(13.5), p.text);
+    ui.painter().text(pos2(r.max.x - 14.0, r.min.y + 10.0), Align2::RIGHT_TOP, shown, font(13.5), p.accent);
+    let x0 = r.min.x + 20.0;
+    let x1 = r.max.x - 20.0;
+    let y = r.max.y - 18.0;
+    let tr = Rect::from_min_max(pos2(r.min.x, y - 14.0), pos2(r.max.x, r.max.y));
+    let resp = ui.interact(tr, egui::Id::new(("nova-slider", id)), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
+    let f = frac.clamp(0.0, 1.0);
+    ui.painter().rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x1, y + 3.0)), 3.0, p.line);
+    ui.painter().rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x0 + (x1 - x0) * f, y + 3.0)), 3.0, p.accent);
+    ui.painter().circle_filled(pos2(x0 + (x1 - x0) * f, y), 10.0, Color32::WHITE);
+    if (resp.dragged() || resp.clicked())
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        return Some(((pos.x - x0) / (x1 - x0)).clamp(0.0, 1.0));
+    }
+    None
+}
+
+/// Properties of the selected layer as big sliders (position, scale, rotation, opacity).
+fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let Some(lid) = app.session.state.selected_layers.first().map(|l| l.0) else {
+        ui.painter().text(r.center_top() + vec2(0.0, 30.0), Align2::CENTER_TOP, "Select a layer to edit it", font(14.0), p.dim);
+        return;
+    };
+    let (cw, ch) = app.session.active_comp().map(|c| (c.width as f64, c.height as f64)).unwrap_or((1920.0, 1080.0));
+    let pos = get_f(app, lid, "transform/position").unwrap_or_default();
+    let scale = get_f(app, lid, "transform/scale").unwrap_or_default();
+    let rot = get_f(app, lid, "transform/rotation").unwrap_or_default();
+    let op = get_f(app, lid, "transform/opacity").unwrap_or_default();
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(14.0, 0.0))).id_salt("nova-props"));
+    child.set_clip_rect(r.intersect(ui.clip_rect()));
+    let mut edits: Vec<(&'static str, serde_json::Value)> = Vec::new();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = ui.available_width();
+        let mut row = |ui: &mut Ui, id: &str, name: &str, shown: String, frac: f32| -> Option<f32> {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 68.0), Sense::hover());
+            ui.add_space(6.0);
+            big_slider(ui, id, rect, name, &shown, frac, p)
+        };
+        if pos.len() >= 2 {
+            let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
+            if let Some(f) = row(ui, "px", "Position X", format!("{x:.0}"), (x / cw) as f32) {
+                edits.push(("transform/position", json!([f as f64 * cw, y, z])));
+            }
+            if let Some(f) = row(ui, "py", "Position Y", format!("{y:.0}"), (y / ch) as f32) {
+                edits.push(("transform/position", json!([x, f as f64 * ch, z])));
+            }
+        }
+        if scale.len() >= 2 {
+            let (sx, sy, sz) = (scale[0], scale[1], scale.get(2).copied().unwrap_or(100.0));
+            if let Some(f) = row(ui, "sc", "Scale", format!("{sx:.0}%"), (sx / 400.0) as f32) {
+                let v = f as f64 * 400.0;
+                edits.push(("transform/scale", json!([v, v, sz])));
+            }
+            let _ = sy;
+        }
+        if let Some(&a) = rot.first() {
+            if let Some(f) = row(ui, "ro", "Rotation", format!("{a:.0}\u{b0}"), ((a + 360.0) / 720.0) as f32) {
+                edits.push(("transform/rotation", json!(f as f64 * 720.0 - 360.0)));
+            }
+        }
+        if let Some(&o) = op.first() {
+            if let Some(f) = row(ui, "op", "Opacity", format!("{o:.0}%"), (o / 100.0) as f32) {
+                edits.push(("transform/opacity", json!(f as f64 * 100.0)));
+            }
+        }
+    });
+    for (path, v) in edits {
+        set_f(app, lid, path, v);
+    }
+}
+
 fn edit_tabs(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
     let p = pal(app);
     let labels = ["Properties", "Effect controls", "Text"];
@@ -669,6 +840,11 @@ fn edit_tabs(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
 }
 
 fn edit_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
+    if EDIT_TAB.load(Ordering::Relaxed) == 0 {
+        let p = pal(app);
+        property_sliders(app, ui, r, &p);
+        return;
+    }
     let kind = match EDIT_TAB.load(Ordering::Relaxed) {
         1 => PanelKind::EffectControls,
         2 => PanelKind::Character,
