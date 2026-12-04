@@ -5,5 +5,5 @@ public class Whisper {
   static { System.loadLibrary("bobwhisper"); }
   public static native long init(String modelPath);
   public static native void free(long ctx);
-  public static native String run(long ctx, float[] pcm, String lang, int threads, int maxLen);
+  public static native byte[] run(long ctx, float[] pcm, String lang, int threads, int maxLen);
 }

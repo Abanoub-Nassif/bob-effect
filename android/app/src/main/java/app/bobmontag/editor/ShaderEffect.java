@@ -49,9 +49,12 @@ public class ShaderEffect implements GlEffect {
       try {
         gl.use();
         gl.setSamplerTexIdUniform("uTexSampler", inputTexId, 0);
-        gl.setFloatUniform("uTime", presentationTimeUs / 1_000_000f);
-        gl.setFloatUniform("uA", a); gl.setFloatUniform("uB", b); gl.setFloatUniform("uP", p);
-        gl.setFloatsUniform("uRes", new float[]{w, h});
+        // GLSL drops uniforms the shader never reads; Media3 throws if we set a missing one.
+        gl.setFloatsUniformIfPresent("uTime", new float[]{presentationTimeUs / 1_000_000f});
+        gl.setFloatsUniformIfPresent("uA", new float[]{a});
+        gl.setFloatsUniformIfPresent("uB", new float[]{b});
+        gl.setFloatsUniformIfPresent("uP", new float[]{p});
+        gl.setFloatsUniformIfPresent("uRes", new float[]{w, h});
         gl.bindAttributesAndUniforms();
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         GlUtil.checkGlError();

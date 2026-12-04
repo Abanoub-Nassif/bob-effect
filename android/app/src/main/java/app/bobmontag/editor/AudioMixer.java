@@ -35,40 +35,56 @@ public class AudioMixer {
 
   static float[] resample(float[] src, int rate) {
     if (rate == RATE || src.length == 0) return src;
-    int m = (int) ((long) src.length * RATE / rate);
-    float[] o = new float[m]; double st = rate / (double) RATE;
-    for (int i = 0; i < m; i++) { double p = i * st; int a = (int) p, b2 = Math.min(src.length - 1, a + 1); double f = p - a; o[i] = (float) (src[a] * (1 - f) + src[b2] * f); }
-    return o;
+    return AudioDecoder.resample(src, src.length, rate, RATE);
   }
 
-  /** sounds: [{asset|path, atMs, vol, loop, fadeMs}] */
+  static final long MAX_MS = 30L * 60 * 1000;
+
+  /** sounds: [{asset|path, atMs, vol, loop, fadeMs}]. Streams the WAV out in chunks. */
   public static void mix(Context c, org.json.JSONArray sounds, long totalMs, File out) throws Exception {
-    int n = (int) (totalMs * RATE / 1000);
-    float[] mix = new float[n];
-    for (int i = 0; i < sounds.length(); i++) {
+    totalMs = Math.max(0, Math.min(totalMs, MAX_MS));
+    final int n = (int) (totalMs * RATE / 1000);
+    int cnt = sounds.length();
+    float[][] pcms = new float[cnt][]; float[] vols = new float[cnt]; int[] ats = new int[cnt], fades = new int[cnt]; boolean[] loops = new boolean[cnt];
+    for (int i = 0; i < cnt; i++) {
       org.json.JSONObject o = sounds.getJSONObject(i);
-      float[] pcm = o.has("asset") ? readWavAsset(c, o.getString("asset")) : AudioDecoder.decodeMono(o.getString("path"), RATE);
-      float vol = (float) o.optDouble("vol", 1);
-      int at = (int) (o.optLong("atMs", 0) * RATE / 1000);
-      boolean loop = o.optBoolean("loop", false);
-      int fade = (int) (o.optLong("fadeMs", 0) * RATE / 1000);
-      if (pcm.length == 0) continue;
-      for (int j = at, k = 0; j < n && j >= 0; j++, k++) {
-        if (k >= pcm.length) { if (!loop) break; k = 0; }
-        float g = vol;
-        if (fade > 0) { int left = n - j; if (left < fade) g *= left / (float) fade; if (j - at < fade) g *= (j - at) / (float) fade; }
-        mix[j] += pcm[k] * g;
-      }
+      long at = Math.max(0, o.optLong("atMs", 0));
+      ats[i] = (int) Math.min(n, at * RATE / 1000);
+      long need = Math.max(0, totalMs - at);
+      pcms[i] = o.has("asset") ? readWavAsset(c, o.getString("asset")) : AudioDecoder.decodeMono(o.getString("path"), RATE, need, false);
+      vols[i] = (float) o.optDouble("vol", 1);
+      loops[i] = o.optBoolean("loop", false);
+      fades[i] = (int) (Math.max(0, o.optLong("fadeMs", 0)) * RATE / 1000);
     }
     try (DataOutputStream d = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(out)))) {
-      int bytes = n * 2;
+      long bytes = (long) n * 2;
       ByteBuffer h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
-      h.put("RIFF".getBytes()).putInt(36 + bytes).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1)
-       .putInt(RATE).putInt(RATE * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(bytes);
+      h.put("RIFF".getBytes()).putInt((int) (36 + bytes)).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1)
+       .putInt(RATE).putInt(RATE * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt((int) bytes);
       d.write(h.array());
-      ByteBuffer ob = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
-      for (int i = 0; i < n; i++) { float v = Math.max(-1f, Math.min(1f, mix[i])); ob.putShort((short) (v * 32767)); }
-      d.write(ob.array());
+      final int CH = 1 << 16;
+      float[] mix = new float[CH];
+      ByteBuffer ob = ByteBuffer.allocate(CH * 2).order(ByteOrder.LITTLE_ENDIAN);
+      for (int base = 0; base < n; base += CH) {
+        int len = Math.min(CH, n - base);
+        java.util.Arrays.fill(mix, 0, len, 0f);
+        for (int i = 0; i < cnt; i++) {
+          float[] pcm = pcms[i];
+          if (pcm.length == 0) continue;
+          int from = Math.max(base, ats[i]);
+          for (int j = from; j < base + len; j++) {
+            int k = j - ats[i];
+            if (k >= pcm.length) { if (!loops[i]) break; k %= pcm.length; }
+            float g = vols[i];
+            int f = fades[i];
+            if (f > 0) { int left = n - j; if (left < f) g *= left / (float) f; if (j - ats[i] < f) g *= (j - ats[i]) / (float) f; }
+            mix[j - base] += pcm[k] * g;
+          }
+        }
+        ob.clear();
+        for (int i = 0; i < len; i++) { float v = Math.max(-1f, Math.min(1f, mix[i])); ob.putShort((short) (v * 32767)); }
+        d.write(ob.array(), 0, len * 2);
+      }
     }
   }
 }

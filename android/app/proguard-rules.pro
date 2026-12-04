@@ -19,3 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Capacitor plugin is found by reflection and its @PluginMethod methods are called by name.
+-keep class app.bobmontag.editor.NativeEditorPlugin { *; }
+-keep class app.bobmontag.editor.MainActivity { *; }
+-keepattributes *Annotation*
+-keep @com.getcapacitor.annotation.CapacitorPlugin public class * { @com.getcapacitor.PluginMethod public <methods>; }
+# Whisper JNI: native code looks these up by name.
+-keep class app.bobmontag.editor.Whisper { *; }
+-keepclasseswithmembernames class * { native <methods>; }

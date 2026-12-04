@@ -6,6 +6,7 @@
 extern "C" {
 JNIEXPORT jlong JNICALL Java_app_bobmontag_editor_Whisper_init(JNIEnv *env, jclass, jstring path) {
   const char *p = env->GetStringUTFChars(path, nullptr);
+  if (!p) return 0;
   whisper_context_params cp = whisper_context_default_params();
   cp.use_gpu = false;
   whisper_context *ctx = whisper_init_from_file_with_params(p, cp);
@@ -16,11 +17,13 @@ JNIEXPORT void JNICALL Java_app_bobmontag_editor_Whisper_free(JNIEnv *, jclass, 
   if (ctx) whisper_free((whisper_context *) ctx);
 }
 // Returns lines "startMs|endMs|text\n"
-JNIEXPORT jstring JNICALL Java_app_bobmontag_editor_Whisper_run(JNIEnv *env, jclass, jlong ctxp, jfloatArray pcm, jstring lang, jint threads, jint maxLen) {
+JNIEXPORT jbyteArray JNICALL Java_app_bobmontag_editor_Whisper_run(JNIEnv *env, jclass, jlong ctxp, jfloatArray pcm, jstring lang, jint threads, jint maxLen) {
   whisper_context *ctx = (whisper_context *) ctxp;
   jsize n = env->GetArrayLength(pcm);
   jfloat *d = env->GetFloatArrayElements(pcm, nullptr);
+  if (!d) return nullptr;
   const char *l = env->GetStringUTFChars(lang, nullptr);
+  if (!l) { env->ReleaseFloatArrayElements(pcm, d, JNI_ABORT); return nullptr; }
   whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
   wp.print_realtime = false; wp.print_progress = false; wp.print_timestamps = false; wp.print_special = false;
   wp.translate = false; wp.single_segment = false; wp.no_context = true;
@@ -37,6 +40,9 @@ JNIEXPORT jstring JNICALL Java_app_bobmontag_editor_Whisper_run(JNIEnv *env, jcl
   } else out = "ERR" + std::to_string(rc);
   env->ReleaseStringUTFChars(lang, l);
   env->ReleaseFloatArrayElements(pcm, d, JNI_ABORT);
-  return env->NewStringUTF(out.c_str());
+  // Raw bytes: whisper can cut a multi-byte UTF-8 character; Java decodes them safely.
+  jbyteArray arr = env->NewByteArray((jsize) out.size());
+  if (arr) env->SetByteArrayRegion(arr, 0, (jsize) out.size(), (const jbyte *) out.data());
+  return arr;
 }
 }

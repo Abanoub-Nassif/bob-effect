@@ -1,4 +1,6 @@
 import '@fontsource-variable/alexandria';
+import {registerPlugin} from '@capacitor/core';
+const NativeEditor=registerPlugin('NativeEditor');
 const P={map:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',cap:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',speed:'<path d="M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0"/>',split:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/>',vol:'<path d="M11 5 6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>',home:'<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10"/>',folder:'<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',upd:'<circle cx="12" cy="12" r="10"/><path d="M16 12l-4-4-4 4M12 16V8"/>',hist:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2"/>',play:'<path d="M6 4l14 8-14 8z" fill="currentColor"/>',pause:'<path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',back:'<path d="M9 18l6-6-6-6"/>',up:'<path d="M12 19V5M5 12l7-7 7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>',full:'<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',undo:'<path d="M3 7v6h6M3 13a9 9 0 1 0 3-7.7"/>',redo:'<path d="M21 7v6h-6M21 13a9 9 0 1 1-3-7.7"/>',flag:'<path d="M4 22V4M4 4h13l-2 4 2 4H4"/>',bolt:'<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',check:'<path d="M20 6 9 17l-5-5"/>',pin:'<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'};
 const ic=(k,s=24)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[k]}</svg>`;
 import {Globe,countries} from './globe.js';
@@ -28,12 +30,13 @@ const loadP=()=>{try{return JSON.parse(localStorage.getItem(PK)||'[]')}catch(e){
 function saveProject(){if(!S.path&&!S.ov)return;const l=loadP();S.pid=S.pid||Date.now();const o={id:S.pid,name:S.name||'مشروع خريطة',path:S.path||null,caps:S.caps,speed:S.speed,ov:S.ov||null,capStyle:S.capStyle||'cls',trim:S.trim||null,cuts:S.cuts||[],ramps:S.ramps||[],reel:S.reel||null,fx:S.fx||[],items:S.items||[],vol:S.vol==null?null:S.vol,snd:S.snd||[],music:S.music||null,studio:S.studio||0,split:S.split||null,ts:Date.now()};const i=l.findIndex(x=>x.id===o.id);if(i>=0)l[i]=o;else l.unshift(o);localStorage.setItem(PK,JSON.stringify(l.slice(0,30)))}
 function newProject(){S.caps=[];S.ov=null;S.items=[];S.fx=[];S.reel=null;S.speed=1;S.ramps=[];S.cuts=[];S.trim=null;S.vol=null;S.snd=[];S.music=null;S.studio=0;S.split=null;S.pid=null;S.path=null;S.url=null;S.name=null}
 function openProject(p){newProject();Object.assign(S,{pid:p.id,name:p.name,path:p.path,caps:p.caps||[],speed:p.speed||1,ov:p.ov,capStyle:p.capStyle,trim:p.trim,cuts:p.cuts||[],ramps:p.ramps||[],reel:p.reel||null,fx:p.fx||[],items:p.items||[],vol:p.vol,snd:p.snd||[],music:p.music||null,studio:p.studio||0,split:p.split||null});S.url=p.path?window.Capacitor.convertFileSrc(p.path):null;editor()}
+async function openProjectSafe(p){const ne=NE();if(ne&&p&&p.path){try{if(!(await ne.fileExists({path:p.path})).exists)return toast('ملف الفيديو بتاع المشروع اتمسح')}catch(e){}}openProject(p)}
 const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'دلوقتي':m<60?'من '+m+' دقيقة':m<1440?'من '+Math.round(m/60)+' ساعة':'من '+Math.round(m/1440)+' يوم'};
 const esc=x=>String(x).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
 function projList(el,limit){const l=loadP().slice(0,limit||99);if(!l.length){el.innerHTML='<p class="sd">مفيش مشاريع لسه، ابدأ مشروع جديد</p>';return}
  el.innerHTML=l.map(p=>`<div class="pj"><button class="po" data-o="${p.id}"><i>${ic(p.path?'split':'map',20)}</i><div><b>${esc(p.name)}</b><small>${ago(p.ts)}${p.caps&&p.caps.length?' · '+p.caps.length+' كابشن':''}</small></div></button><button class="pd" data-d="${p.id}" aria-label="حذف">${ic('x',16)}</button></div>`).join('');
- el.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>openProject(loadP().find(x=>x.id==b.dataset.o)));
- el.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{localStorage.setItem(PK,JSON.stringify(loadP().filter(x=>x.id!=b.dataset.d)));projList(el,limit)})}
+ el.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>openProjectSafe(loadP().find(x=>x.id==b.dataset.o)));
+ el.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const old=loadP().find(x=>x.id==b.dataset.d);const ne=NE();if(ne&&old){const ps=loadP().filter(x=>x.id!=old.id);const used=new Set(ps.flatMap(x=>[x.path,x.split&&x.split.path,x.music&&x.music.path]));[old.path,old.split&&old.split.path,old.music&&old.music.path].forEach(f=>{if(f&&!used.has(f))ne.deleteMedia({path:f}).catch(()=>{})})}localStorage.setItem(PK,JSON.stringify(loadP().filter(x=>x.id!=b.dataset.d)));projList(el,limit)})}
 function projects(){app.innerHTML='';const s=$(`<div class="screen"><div class="top"><div class="brand">مشاريعي</div></div><div class="scroll"><div id="pl2"></div></div>${navHTML("pj")}</div>`);app.append(s);bindNav(s);projList(s.querySelector('#pl2'))}
 function about(){app.innerHTML='';let v='';const s=$(`<div class="screen"><div class="top"><div class="brand">عن التطبيق</div></div><div class="scroll"><div class="card ab"><img src="logo.png" width="64" height="64" alt=""><b>Bob Montag</b><p class="sd" id="ver"></p><p class="sd">محرر فيديو مجاني بالكامل. من غير علامة مائية، من غير حساب، والكابشن بيشتغل على جهازك من غير نت.</p></div>
 <div class="sec">مفتوح المصدر</div><div class="card"><p class="sd" style="margin:0;line-height:1.9">whisper.cpp (MIT) للكابشن<br>AndroidX Media3 (Apache-2.0) للتصدير<br>Capacitor (MIT)<br>خط Alexandria (OFL)<br>خريطة العالم Natural Earth (Public Domain)</p></div>
@@ -99,17 +102,18 @@ s.querySelector('#ex').onclick=()=>exportVideo({s,bx,v,size,drawOv,total,getT,se
 const tt=s.querySelector('#tt');TOOLS.forEach(([k,i,l,c,bc])=>{const b=$(`<button class="tool" aria-label="${l}"><i style="--c:${c};--bc:${bc}">${ic(i)}</i>${l}</button>`);b.onclick=()=>sheet(k,s,v,upd,{seek,getT,sizeBox,play});tt.append(b)});
 sizeBox();upd();ed={s,v};if(S.open){const k=S.open;S.open=null;sheet(k,s,v,upd,{seek,getT,sizeBox,play})}}
 
-async function nativeExport(E){const {v,size,drawOv,total}=E;const ne=NE(),T0=total(),sp=S.speed||1,fps=15;const vd=v&&v.duration||T0;const segs=keptSegs(vd);const T=segDur(segs);let [w0,h0]=size();if(S.split)[w0,h0]=S.split.lay==='lr'?[1280,720]:[720,1280];const sc=Math.min(1,540/Math.min(w0,h0));const W=Math.round(w0*sc/2)*2,H=Math.round(h0*sc/2)*2;
+let EXPORTING=false;
+async function nativeExport(E){if(EXPORTING)return toast('فيه تصدير شغال');EXPORTING=true;const {v,size,drawOv,total}=E;const ne=NE(),T0=total(),sp=S.speed||1,fps=15;const vd=v&&v.duration||T0;const segs=keptSegs(vd);const T=segDur(segs);let [w0,h0]=size();if(S.split)[w0,h0]=S.split.lay==='lr'?[1280,720]:[720,1280];const sc=Math.min(1,540/Math.min(w0,h0));const W=Math.round(w0*sc/2)*2,H=Math.round(h0*sc/2)*2;
  const bar=$(`<div class="toast" id="pg">تجهيز 0%</div>`);app.append(bar);let sub;
  try{const hasOv=!!S.ov||S.caps.length>0||(S.items||[]).length>0;let n=0;
-  if(hasOv){await ne.clearFrames({dir:'frames'});n=Math.ceil(T*fps)+1;const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');
+  if(hasOv){await ne.clearFrames({dir:'frames'});n=Math.ceil(T*fps)+1;const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');let lastDu=null;
    for(let i=0;i<n;i++){const t=srcAt(segs,Math.min(T,i/fps));c.clearRect(0,0,W,H);drawOv(c,W,H,t);const cp=S.caps.find(x=>t>=x.a&&t<x.b);if(cp)drawCaption(c,W,H,cp.t,S.capStyle)
-    await ne.writeFrame({dir:'frames',index:i,data:cv.toDataURL('image/png').split(',')[1]});if(i%5===0){bar.textContent='تجهيز '+Math.round(i/n*100)+'%';await new Promise(r=>setTimeout(r))}}}
+    const du=cv.toDataURL('image/png');if(du===lastDu)await ne.writeFrame({dir:'frames',index:i,same:true});else{await ne.writeFrame({dir:'frames',index:i,data:du.split(',')[1]});lastDu=du}if(i%5===0){bar.textContent='تجهيز '+Math.round(i/n*100)+'%';await new Promise(r=>setTimeout(r))}}}
   sub=await ne.addListener('exportProgress',e=>{bar.textContent='جاري التصدير '+Math.round(e.percent)+'%'});bar.textContent='جاري التصدير 0%';
   const r=await ne.exportVideo({input:S.path,effects:(S.fx||[]).map(e=>({src:fxSrc(e.k),a:outAt(segs,e.a),b:outAt(segs,e.b),p:e.p})).filter(e=>e.b>e.a),crop:(!S.split&&S.reel&&S.reel.ratio&&v)?cropOf(v.videoWidth,v.videoHeight,w0,h0,S.reel.x):null,mute:S.vol===0,volume:S.vol==null?1:S.vol,segments:segs.map(g=>[Math.round(g[0]*1000),Math.round(g[1]*1000),g[2]]),split:S.split?{path:S.split.path,layout:S.split.lay}:null,sounds:mixList(segs,T),studio:S.studio||0,frameDir:hasOv?'frames':null,fps,frames:n});
   let where='';try{where=(await ne.saveToGallery({path:r.path})).where}catch(e){where='(مش اتحفظ في المعرض)'}
   toast('تم التصدير ('+(r.bytes/1e6).toFixed(1)+' MB) '+where);saveProject();S.lastExport={size:r.bytes,ext:'mp4',native:true,W,H,T}
- }catch(e){toast('فشل التصدير: '+String(e&&e.message||e).slice(0,80))}finally{sub&&sub.remove();bar.remove()}}
+ }catch(e){toast('فشل التصدير: '+String(e&&e.message||e).slice(0,80))}finally{sub&&sub.remove();bar.remove();try{await ne.clearFrames({dir:'frames'})}catch(e){}EXPORTING=false}}
 async function exportVideo(E){const {s,bx,v,size,drawOv,total,seek}=E;const T=total();if(!T)return toast('ضيف فيديو أو مسار خريطة الأول');
  if(NE()&&S.path)return nativeExport(E);
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return toast('الجهاز ده مش بيدعم التصدير');
@@ -138,10 +142,10 @@ function sheet(k,s,v,upd,X={}){s.querySelector('.sheet')?.remove();const T=TOOLS
   c.querySelectorAll('#sg button').forEach(b=>b.onclick=()=>{pick1=b.dataset.n;hl();const a=new Audio('sounds/'+pick1+'.wav');a.volume=+q('#sv').value;a.play().catch(()=>{})});hl();
   q('#sv').oninput=e=>q('#vo').textContent=Math.round(e.target.value*100)+'%';
   const rl=()=>{q('#sl').innerHTML=(S.snd||[]).map((x,i)=>`<label>${SNDS.find(a=>a[0]===x.n)[1]} عند ${x.t.toFixed(1)} ث <button data-i="${i}" style="color:var(--b)">شيل</button></label>`).join('');c.querySelectorAll('#sl [data-i]').forEach(b=>b.onclick=()=>{S.snd.splice(+b.dataset.i,1);rl();upd()});
-   q('#ml').innerHTML=S.music?`<label>${S.music.name} · ${Math.round(S.music.v*100)}% <button id="mx" style="color:var(--b)">شيل</button></label><input id="mv" type="range" min=".05" max="1" step=".05" value="${S.music.v}">`:'';
+   q('#ml').innerHTML=S.music?`<label>${esc(S.music.name)} · ${Math.round(S.music.v*100)}% <button id="mx" style="color:var(--b)">شيل</button></label><input id="mv" type="range" min=".05" max="1" step=".05" value="${S.music.v}">`:'';
    if(S.music){q('#mx').onclick=()=>{S.music=null;rl();upd()};q('#mv').oninput=e=>{S.music.v=+e.target.value;q('#ml label').firstChild.textContent=S.music.name+' · '+Math.round(S.music.v*100)+'% '}}};rl();
   q('#sa').onclick=()=>{if(need())return;S.snd=S.snd||[];S.snd.push({n:pick1,t:X.getT?X.getT():v.currentTime,v:+q('#sv').value});S.snd.sort((a,b)=>a.t-b.t);rl();upd();toast('اتضاف الصوت (هيظهر في التصدير)')};
-  q('#mp').onclick=async()=>{const ne=NE();if(!ne)return toast('الموسيقى شغالة على التطبيق بس');try{const r=await ne.pickAudio();S.music={path:r.path,name:r.name,v:.5};rl();upd();toast('اتضافت الموسيقى')}catch(e){if(String(e&&e.message||e)!=='cancelled')toast('مقدرتش أفتح الملف')}}}
+  q('#mp').onclick=async()=>{const ne=NE();if(!ne)return toast('الموسيقى شغالة على التطبيق بس');try{const r=await ne.pickAudio();S.music={path:r.path,name:String(r.name||'audio').slice(0,80),v:.5};rl();upd();toast('اتضافت الموسيقى')}catch(e){if(String(e&&e.message||e)!=='cancelled')toast('مقدرتش أفتح الملف')}}}
 
  if(k==='studio'){c.innerHTML=`<p class="hint">بينضف الصوت: بيشيل الهمهمة والسكون العالي، بيعدل علو الصوت، وبيفصل الصوت عن الدوشة. بيتطبق وقت التصدير.</p><label>القوة: <b id="so">${Math.round((S.studio||0)*100)}%</b></label><input id="ss" type="range" min="0" max="1" step=".05" value="${S.studio||0}"><button class="go" id="sr">إيقاف</button>`;c.querySelector('#ss').oninput=e=>{S.studio=+e.target.value;c.querySelector('#so').textContent=Math.round(S.studio*100)+'%'};c.querySelector('#sr').onclick=()=>{S.studio=0;c.querySelector('#ss').value=0;c.querySelector('#so').textContent='0%'}}
  if(k==='fit'){const D=v?segDur(keptSegs(v.duration||0)):0;c.innerHTML=`<p class="hint">اكتب المدة اللي عايزها. الكلام بيتسرّع أو بيتبطّأ من غير ما الصوت يتغير (الدرجة ثابتة).</p><label>المدة الحالية: <b>${D.toFixed(1)} ث</b></label><label>المدة المطلوبة (ث)</label><input id="ft" type="number" min="1" step=".5" value="${D.toFixed(1)}"><button class="go" id="fg">طبّق</button>`;c.querySelector('#fg').onclick=()=>{if(need())return;const t=+c.querySelector('#ft').value;const sp=(S.speed||1)*D/t;if(!(t>0)||sp<.25||sp>4)return toast('المدة دي برا الحدود (٠.٢٥× إلى ٤×)');S.speed=Math.round(sp*100)/100;if(v)v.playbackRate=S.speed;upd();toast('السرعة بقت '+S.speed+'×')}}
@@ -160,8 +164,8 @@ function sheet(k,s,v,upd,X={}){s.querySelector('.sheet')?.remove();const T=TOOLS
    upd();toast('اتطبق القالب')})}
 
  if(k==='spl'){const ne=NE();const sp=S.split;
-  c.innerHTML=`<p class="hint">فيديوهين فوق بعض (أو جنب بعض). الفيديو الحالي فوق، والتاني تحت وبيتكرر لو أقصر. صوت الفيديو الحالي بس. الشكل بيظهر في الفيديو المصدّر.</p><label>الفيديو التاني</label><button class="go" id="sp1">${S.split?S.split.name:'اختار الفيديو التاني'}</button><label>الشكل</label><div class="seg"><button data-l="tb" class="${!S.split||S.split.lay!=='lr'?'on':''}">فوق وتحت</button><button data-l="lr" class="${S.split&&S.split.lay==='lr'?'on':''}">جنب بعض</button></div><button class="go" id="sx" ${S.split?'':'hidden'} style="background:#262529;color:#e8e4de">شيل الشاشة المنقسمة</button>`;
-  c.querySelector('#sp1').onclick=async()=>{if(!ne)return toast('الشاشة المنقسمة شغالة جوه التطبيق');try{const r=await ne.pickVideo();S.split={path:r.path,name:r.name,lay:S.split?.lay||'tb'};toast('اتضاف');sheet('spl',s,v,upd,X)}catch(e){if(String(e&&e.message||e)!=='cancelled')toast('مقدرتش أفتح الفيديو')}};
+  c.innerHTML=`<p class="hint">فيديوهين فوق بعض (أو جنب بعض). الفيديو الحالي فوق، والتاني تحت وبيتكرر لو أقصر. صوت الفيديو الحالي بس. الشكل بيظهر في الفيديو المصدّر.</p><label>الفيديو التاني</label><button class="go" id="sp1">${S.split?esc(S.split.name):'اختار الفيديو التاني'}</button><label>الشكل</label><div class="seg"><button data-l="tb" class="${!S.split||S.split.lay!=='lr'?'on':''}">فوق وتحت</button><button data-l="lr" class="${S.split&&S.split.lay==='lr'?'on':''}">جنب بعض</button></div><button class="go" id="sx" ${S.split?'':'hidden'} style="background:#262529;color:#e8e4de">شيل الشاشة المنقسمة</button>`;
+  c.querySelector('#sp1').onclick=async()=>{if(!ne)return toast('الشاشة المنقسمة شغالة جوه التطبيق');try{const r=await ne.pickVideo();S.split={path:r.path,name:String(r.name||'video').slice(0,80),lay:S.split?.lay||'tb'};toast('اتضاف');sheet('spl',s,v,upd,X)}catch(e){if(String(e&&e.message||e)!=='cancelled')toast('مقدرتش أفتح الفيديو')}};
   c.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{if(!S.split)return toast('اختار الفيديو التاني الأول');S.split.lay=b.dataset.l;c.querySelectorAll('[data-l]').forEach(x=>x.classList.toggle('on',x===b))});
   c.querySelector('#sx').onclick=()=>{S.split=null;sheet('spl',s,v,upd,X)}}
  if(k==='speed'){const q=x=>c.querySelector(x);const D=v&&v.duration||0;
@@ -264,28 +268,29 @@ function sheet(k,s,v,upd,X={}){s.querySelector('.sheet')?.remove();const T=TOOLS
 const NOW=['استيراد فيديو من الجهاز','معاينة وتشغيل مع شريط زمني','كرة أرضية مع طيارة وخط بين دولتين (قايمة وبحث)','كابشن يدوي','تغيير السرعة','قص (معاينة)','التحكم في الصوت'];
 const SOON=['تصدير MP4 بجودة كاملة بدون علامة مائية','تقطيع وترتيب كذا مقطع','نصوص وستيكرز','فلاتر وألوان','انتقالات وكي فريمز','صورة داخل صورة وطبقات','تعليق صوتي ومكتبة موسيقى','كابشن تلقائي من الصوت بدون إنترنت','قوالب وسبيد رامب وتجميد الفريم'];
 const REPO='Abanoub-Nassif/bob-montag';
-const NE=()=>window.Capacitor?.isNativePlatform?.()?window.Capacitor.Plugins.NativeEditor:null;
+const NE=()=>window.Capacitor?.isNativePlatform?.()?NativeEditor:null;
+if(window.Capacitor?.isNativePlatform?.())console.log('NE resolved: '+(typeof NativeEditor+' '+(NE()?'ok':'null')));
 const vnum=v=>String(v).replace(/^v/i,'').split('.').map(n=>parseInt(n)||0);
 const vcmp=(a,b)=>{a=vnum(a);b=vnum(b);for(let i=0;i<3;i++){if((a[i]||0)!==(b[i]||0))return(a[i]||0)>(b[i]||0)?1:-1}return 0};
-async function updates(){app.innerHTML='';const ne=NE();let cur='0.2.1';try{if(ne)cur=(await ne.getAppInfo()).version}catch(e){}
+async function updates(){app.innerHTML='';const ne=NE();let cur='0.2.1';try{if(ne)cur=String((await ne.getAppInfo()).version)}catch(e){}cur=cur.replace(/[^0-9A-Za-z.\-]/g,'');
 const s=$(`<div class="screen"><div class="top"><div class="brand">التحديثات</div><span class="badge">الإصدار ${cur}</span></div><div class="scroll"><div class="card" id="us"><b>بنشوف لو فيه إصدار جديد...</b></div><div id="uc"></div></div>
 ${navHTML("upd")}</div>`);app.append(s);bindNav(s);
 const us=s.querySelector('#us'),uc=s.querySelector('#uc');
 const render=(h,btn)=>{us.innerHTML=h;if(btn){const b=$(`<button class="go" id="ub">${btn[0]}</button>`);b.onclick=btn[1];us.append(b)}};
 const check=async()=>{render('<b>بنشوف لو فيه إصدار جديد...</b>');
  let rel;try{const r=await fetch(`https://api.github.com/repos/${REPO}/releases/latest`,{headers:{Accept:'application/vnd.github+json'}});if(!r.ok)throw 0;rel=await r.json()}catch(e){return render('<b>مقدرتش أتأكد من التحديث</b><p class="sd">اتأكد إن النت شغال وجرب تاني</p>',['جرب تاني',check])}
- const latest=String(rel.tag_name||'').replace(/^v/i,'');const asset=(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
- uc.innerHTML=`<div class="sec">${latest?'إيه الجديد في '+latest:''}</div><div class="card"><p class="sd" style="white-space:pre-wrap;margin:0">${(rel.body||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))||'—'}</p></div>`;
- if(!latest||vcmp(latest,cur)<=0){localStorage.removeItem('dl');return render(`<b>✓ أنت على آخر إصدار</b><p class="sd">الإصدار ${cur}</p>`,['افحص تاني',check])}
- if(!asset)return render(`<b>إصدار ${latest} موجود بس مفيش ملف APK فيه</b>`,['افحص تاني',check]);
- const mb=(asset.size/1048576).toFixed(1)+' MB';let dl=null;try{dl=JSON.parse(localStorage.getItem('dl')||'null')}catch(e){}
- const install=async path=>{try{const r=await ne.installApk({path});if(r.needsPermission)toast('اسمح بالتثبيت من التطبيق ده وارجع اضغط تثبيت')}catch(e){toast('التثبيت فشل')}};
+ const latest=String(rel.tag_name||'').replace(/^v/i,'');if(latest&&!/^[0-9A-Za-z.\-]{1,32}$/.test(latest))return render('<b>رقم الإصدار غير صالح</b>',['افحص تاني',check]);const asset=(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));const shaA=asset&&(rel.assets||[]).find(a=>a.name===asset.name+'.sha256');
+ uc.innerHTML=`<div class="sec">${latest?'إيه الجديد في '+esc(latest):''}</div><div class="card"><p class="sd" style="white-space:pre-wrap;margin:0">${(rel.body||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))||'—'}</p></div>`;
+ if(!latest||vcmp(latest,cur)<=0){localStorage.removeItem('dl');return render(`<b>✓ أنت على آخر إصدار</b><p class="sd">الإصدار ${esc(cur)}</p>`,['افحص تاني',check])}
+ if(!asset)return render(`<b>إصدار ${esc(latest)} موجود بس مفيش ملف APK فيه</b>`,['افحص تاني',check]);
+ const mb=(Number(asset.size)/1048576).toFixed(1)+' MB';let dl=null;try{dl=JSON.parse(localStorage.getItem('dl')||'null')}catch(e){}
+ const install=async path=>{try{const r=await ne.installApk({});if(r.needsPermission)toast('اسمح بالتثبيت من التطبيق ده وارجع اضغط تثبيت')}catch(e){toast('التثبيت فشل')}};
  if(dl&&dl.ver===latest&&ne){let ok=false;try{ok=(await ne.fileExists({path:dl.path})).exists}catch(e){}
-  if(ok)return render(`<b>✓ إصدار ${latest} اتنزّل خلاص</b><p class="sd">اضغط تثبيت، مش هيتنزّل تاني</p>`,['تثبيت',()=>install(dl.path)])}
- render(`<b>فيه إصدار جديد ${latest}</b><p class="sd">${mb} · إصدارك الحالي ${cur}</p>`,['تنزيل وتثبيت',async()=>{
+  if(ok)return render(`<b>✓ إصدار ${esc(latest)} اتنزّل خلاص</b><p class="sd">اضغط تثبيت، مش هيتنزّل تاني</p>`,['تثبيت',()=>install(dl.path)])}
+ render(`<b>فيه إصدار جديد ${esc(latest)}</b><p class="sd">${mb} · إصدارك الحالي ${cur}</p>`,['تنزيل وتثبيت',async()=>{
   if(!ne)return window.open(asset.browser_download_url,'_blank');
   const b=us.querySelector('#ub');b.disabled=true;const h=await ne.addListener('updateProgress',e=>{b.textContent='بينزّل '+(e.total>0?Math.round(e.got/e.total*100)+'%':(e.got/1048576).toFixed(1)+' MB')});
-  try{const r=await ne.downloadApk({url:asset.browser_download_url});h.remove();localStorage.setItem('dl',JSON.stringify({ver:latest,path:r.path}));render(`<b>✓ إصدار ${latest} اتنزّل</b>`,['تثبيت',()=>install(r.path)]);install(r.path)}catch(e){h.remove();render('<b>التنزيل فشل</b><p class="sd">جرب تاني</p>',['جرب تاني',check])}}])};
+  try{const r=await ne.downloadApk({url:asset.browser_download_url,shaUrl:shaA?shaA.browser_download_url:null,version:latest});h.remove();localStorage.setItem('dl',JSON.stringify({ver:latest,path:r.path}));render(`<b>✓ إصدار ${esc(latest)} اتنزّل</b>`,['تثبيت',()=>install(r.path)]);install(r.path)}catch(e){h.remove();render('<b>التنزيل فشل</b><p class="sd">جرب تاني</p>',['جرب تاني',check])}}])};
 check()}
 home();
 {const sp=$(`<div class="splash"><div class="lg"><svg width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6bd0be"/><stop offset="1" stop-color="#ee73b4"/></linearGradient></defs><path d="M14 8h22a12 12 0 0 1 4 23 13 13 0 0 1-4 25H14z" fill="url(#g)"/><path d="M24 18h10a4 4 0 0 1 0 8H24zM24 36h11a4.5 4.5 0 0 1 0 9H24z" fill="#121214"/></svg></div><div class="wm">Bob <i>Montag</i></div></div>`);app.append(sp);setTimeout(()=>sp.remove(),2300)}
