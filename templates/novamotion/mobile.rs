@@ -1763,6 +1763,8 @@ fn about_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ui.label("A phone and tablet motion graphics app built on EffectCraft.");
         ui.add_space(8.0);
         ui.label("EffectCraft is open source (MIT or Apache-2.0). Nova Motion is an unofficial adaptation and is not made or endorsed by the EffectCraft or ArtCraft authors. The Android shell is based on MostafaXS1/artcraft-android (MIT).");
+        ui.add_space(8.0);
+        ui.label("Privacy: on launch the app contacts GitHub once to ask whether a newer release exists, so it can tell you about an update. That request carries no account, no file and no usage data, and the app has no analytics and no ads. Everything you make stays on the device unless you export it.");
     });
 }
 

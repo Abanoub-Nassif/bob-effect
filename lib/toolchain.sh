@@ -68,6 +68,7 @@ bootstrap_gradle_jdk() {
     local jdk_url="https://api.adoptium.net/v3/binary/latest/21/ga/linux/$arch/jdk/hotspot/normal/eclipse"
     curl -fL --retry 3 -o "$tmp/jdk.tar.gz" "$jdk_url" \
         || { rm -rf "$tmp"; fail "Could not download the Temurin JDK 21 Gradle needs. Install a JDK 17-23 manually."; }
+    # Fail closed: a downloaded JDK is never unpacked without a checksum that matches.
     local expected_sha256="${JDK_SHA256:-}"
     if [[ -z "$expected_sha256" ]]; then
         local loc
@@ -76,10 +77,12 @@ bootstrap_gradle_jdk() {
             expected_sha256="$(curl -fsSL --retry 3 "${loc}.sha256.txt" 2>/dev/null | awk '{print $1}')"
         fi
     fi
-    if [[ -n "$expected_sha256" ]]; then
-        echo "$expected_sha256  $tmp/jdk.tar.gz" | sha256sum -c - \
-            || { rm -rf "$tmp"; fail "Cryptographic SHA-256 checksum verification failed for downloaded JDK."; }
+    if [[ -z "$expected_sha256" ]]; then
+        rm -rf "$tmp"
+        fail "No SHA-256 checksum is available for the JDK download, so it cannot be verified. Set JDK_SHA256 to the published checksum of the archive you expect."
     fi
+    echo "$expected_sha256  $tmp/jdk.tar.gz" | sha256sum -c - \
+        || { rm -rf "$tmp"; fail "Cryptographic SHA-256 checksum verification failed for downloaded JDK."; }
     tar -xzf "$tmp/jdk.tar.gz" -C "$tmp" || { rm -rf "$tmp"; fail "The downloaded JDK archive could not be extracted."; }
     extracted="$(find "$tmp" -maxdepth 1 -mindepth 1 -type d -name 'jdk-*' | head -n1)"
     [[ -n "$extracted" && -x "$extracted/bin/javac" ]] || { rm -rf "$tmp"; fail "The downloaded JDK archive is missing bin/javac."; }
@@ -103,6 +106,22 @@ verify_apk_signature() {
     }
     if ! grep -Eq 'Signer #1|V[0-9.]+ Signer:' <<<"$certs"; then
         fail "The built APK $apk has no signing certificate. Check the signing key and ARTCRAFT_KEYSTORE_PASSWORD."
+    fi
+    # Pin the signer: a certificate that is not the one this project ships with means the APK
+    # came from another key, which would install as a different app and could never update.
+    local expected_signer="${NOVA_SIGNER_SHA256:-}" actual_signer
+    actual_signer="$(grep -Eo 'SHA-256 digest: [0-9a-fA-F]+' <<<"$certs" | head -n1 | awk '{print $3}' | tr 'A-F' 'a-f')"
+    if [[ -z "$actual_signer" ]]; then
+        fail "Could not read the APK signer's SHA-256 digest from apksigner, so the signing certificate cannot be pinned. Refusing to continue."
+    fi
+    if [[ -z "$expected_signer" ]]; then
+        echo "  -> WARNING: NOVA_SIGNER_SHA256 is not set, so the signing certificate is not pinned (found $actual_signer)." >&2
+    else
+        expected_signer="$(tr 'A-F' 'a-f' <<<"$expected_signer" | tr -d ' :')"
+        if [[ "$actual_signer" != "$expected_signer" ]]; then
+            fail "The APK $apk is signed by $actual_signer, not by the pinned certificate $expected_signer. Refusing to ship an APK signed with another key."
+        fi
+        echo "Signer matches the pinned certificate: $actual_signer"
     fi
     echo "Verified the APK signature: $(grep -Em1 'Signer #1|V[0-9.]+ Signer:' <<<"$certs" | sed 's/^[[:space:]]*//')"
 }
@@ -207,6 +226,7 @@ import re
 import urllib.request
 
 best = 0
+best_sha1 = ""
 for index in ("repository2-3.xml", "repository2-1.xml"):
     try:
         with urllib.request.urlopen(
@@ -215,10 +235,17 @@ for index in ("repository2-3.xml", "repository2-1.xml"):
             data = response.read().decode("utf-8", "replace")
     except Exception:
         continue
-    for number in re.findall(r"commandlinetools-linux-(\d+)_latest\.zip", data):
-        best = max(best, int(number))
+    for archive in re.findall(r"<archive>.*?</archive>", data, re.S):
+        found = re.search(r"commandlinetools-linux-(\d+)_latest\.zip", archive)
+        if not found:
+            continue
+        number = int(found.group(1))
+        if number > best:
+            checksum = re.search(r'<checksum[^>]*>([0-9a-fA-F]{40})</checksum>', archive)
+            best = number
+            best_sha1 = checksum.group(1).lower() if checksum else ""
 if best:
-    print(f"https://dl.google.com/android/repository/commandlinetools-linux-{best}_latest.zip")
+    print(f"https://dl.google.com/android/repository/commandlinetools-linux-{best}_latest.zip {best_sha1}")
 PY
 }
 
@@ -230,10 +257,22 @@ ensure_android_sdk() {
     if [[ ! -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]]; then
         say 2 "  -> fetching the Android command-line tools into $sdk"
         tmp="$(mktemp -d "$sdk/.cmdline-tools.XXXXXX")"
-        url="$(android_cmdline_tools_url)"
+        local url_sha1
+        read -r url url_sha1 < <(android_cmdline_tools_url)
         [[ -n "$url" ]] || { rm -rf "$tmp"; fail "Could not find the Android command-line tools. Set ANDROID_HOME to an SDK with them."; }
         curl -fL --retry 3 -o "$tmp/tools.zip" "$url" \
             || { rm -rf "$tmp"; fail "Could not download the Android command-line tools from $url."; }
+        # Fail closed: verify Google's published checksum before the archive is unpacked.
+        if [[ -n "${CMDLINE_TOOLS_SHA256:-}" ]]; then
+            echo "$CMDLINE_TOOLS_SHA256  $tmp/tools.zip" | sha256sum -c - \
+                || { rm -rf "$tmp"; fail "Cryptographic SHA-256 checksum verification failed for the Android command-line tools."; }
+        elif [[ -n "$url_sha1" ]]; then
+            echo "$url_sha1  $tmp/tools.zip" | sha1sum -c - \
+                || { rm -rf "$tmp"; fail "Checksum verification failed for the Android command-line tools."; }
+        else
+            rm -rf "$tmp"
+            fail "No checksum is published for the Android command-line tools, so the download cannot be verified. Set CMDLINE_TOOLS_SHA256 to the published checksum."
+        fi
         python3 - "$tmp/tools.zip" "$tmp" <<'PY' || { rm -rf "$tmp"; fail "The downloaded command-line tools archive could not be extracted."; }
 import sys
 import zipfile

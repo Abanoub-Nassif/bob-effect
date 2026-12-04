@@ -2,6 +2,23 @@
 # Asset embedding, native compilation, and Gradle packaging for ArtCraft Android.
 # Extracted from lib/build-common.sh as part of modularization (issue #73).
 
+# Move a freshly cloned dependency to an exact commit and prove it landed there. A release must
+# build from bytes that were reviewed, not from whatever the branch pointed at that morning.
+pin_checkout() {
+    local dir="$1" sha="$2" label="$3" head
+    if [[ -z "$sha" ]]; then
+        echo "  -> WARNING: no pinned commit for $label (set CRAFT_FONTS_SHA / CRAFT_I18N_SHA); using the branch head." >&2
+        return 0
+    fi
+    git -C "$dir" fetch --depth 1 origin "$sha" >/dev/null 2>&1 || true
+    if ! git -C "$dir" -c advice.detachedHead=false checkout --detach "$sha" >/dev/null 2>&1; then
+        fail "Could not check $label out at the pinned commit $sha."
+    fi
+    head="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
+    [[ "$head" == "$sha" ]] || fail "$label is at ${head:-nothing}, not at the pinned commit $sha. Refusing to build from an unexpected source."
+    echo "  -> $label pinned at ${sha:0:12}"
+}
+
 embed_craft_assets() {
     # Craft fonts
     local craft_fonts_dir="$ROOT/source/craft-fonts"
@@ -20,6 +37,7 @@ embed_craft_assets() {
         git clone --depth 1 https://github.com/storytold/craft-fonts.git "$craft_fonts_dir" || {
             echo "Could not fetch craft-fonts; the apps will build without the shared faces." >&2
         }
+        pin_checkout "$craft_fonts_dir" "${CRAFT_FONTS_SHA:-}" craft-fonts
     fi
     if [[ -f "$craft_fonts_dir/fonts/manifest.txt" ]]; then
         export CRAFT_FONTS_DIR="$craft_fonts_dir"
@@ -43,6 +61,7 @@ embed_craft_assets() {
         git clone --depth 1 https://github.com/storytold/craft-i18n.git "$craft_i18n_dir" || {
             echo "Could not fetch craft-i18n; the apps will build without the shared translations." >&2
         }
+        pin_checkout "$craft_i18n_dir" "${CRAFT_I18N_SHA:-}" craft-i18n
     fi
     if [[ -d "$craft_i18n_dir/locales" ]]; then
         export CRAFT_I18N_DIR="$craft_i18n_dir"
@@ -105,11 +124,14 @@ build_native_library() {
 
     export RUST_FONTCONFIG_DLOPEN=1
     # NOVA_ABIS=both also builds 32-bit armv7 (armeabi-v7a) next to arm64-v8a.
-    local NDK_T="-t arm64-v8a"
+    #
+    # One cargo-ndk run per ABI, each with its own clang target. A single run for both ABIs
+    # leaves bindgen without a target, and the 32-bit scripting library came out as a stub
+    # (2.7 KB against 828 KB on arm64), so expressions would break on armv7 phones.
+    local abis=("arm64-v8a")
     if [[ "${NOVA_ABIS:-arm64}" == "both" ]]; then
-        NDK_T="-t arm64-v8a -t armeabi-v7a"
+        abis=("arm64-v8a" "armeabi-v7a")
     fi
-    echo "  -> building the native library with cargo-ndk ($NDK_T, API $MIN_SDK)"
     rm -rf "$ANDROID_DIR/jniLibs"
 
     # For apps using path dependencies from workspace root
@@ -122,27 +144,44 @@ build_native_library() {
         ndk_jobs="-j ${CARGO_BUILD_JOBS}"
     fi
 
-    if [[ "$APP" == "solidcraft" || "$APP" == "pcbcraft" || "$APP" == "fieldcraft" || "$APP" == "ferrite" || "$APP" == "papercraft" || "$APP" == "pixelcraft" || "$APP" == "clothcraft" ]]; then
-        local ndk_package="$APP-android"
-        local ndk_manifest="$ROOT/$SRC/Cargo.toml"
-        if [[ "$MODE" == "release" ]]; then
-            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build --release $ndk_jobs -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
-                fail "Release native build failed. Log: $ROOT/$LOG"
+    local abi clang_target
+    for abi in "${abis[@]}"; do
+        case "$abi" in
+            arm64-v8a) clang_target="aarch64-linux-android$MIN_SDK" ;;
+            armeabi-v7a) clang_target="armv7a-linux-androideabi$MIN_SDK" ;;
+            *) fail "Unknown ABI $abi" ;;
+        esac
+        export BINDGEN_EXTRA_CLANG_ARGS="--target=$clang_target"
+        echo "  -> native library for $abi (clang --target=$clang_target)"
+        if [[ "$APP" == "solidcraft" || "$APP" == "pcbcraft" || "$APP" == "fieldcraft" || "$APP" == "ferrite" || "$APP" == "papercraft" || "$APP" == "pixelcraft" || "$APP" == "clothcraft" ]]; then
+            local ndk_package="$APP-android"
+            local ndk_manifest="$ROOT/$SRC/Cargo.toml"
+            if [[ "$MODE" == "release" ]]; then
+                cargo ndk -t "$abi" -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build --release $ndk_jobs -p "$ndk_package" 2>&1 | tee -a "$ROOT/$LOG" || fail "Release native build failed for $abi. Log: $ROOT/$LOG"
+            else
+                cargo ndk -t "$abi" -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build $ndk_jobs -p "$ndk_package" 2>&1 | tee -a "$ROOT/$LOG" || fail "Debug native build failed for $abi. Log: $ROOT/$LOG"
             fi
         else
-            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" --manifest-path "$ndk_manifest" build $ndk_jobs -p "$ndk_package" 2>&1 | tee "$ROOT/$LOG"; then
-                fail "Debug native build failed. Log: $ROOT/$LOG"
+            if [[ "$MODE" == "release" ]]; then
+                cargo ndk -t "$abi" -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build --release $ndk_jobs 2>&1 | tee -a "$ROOT/$LOG" || fail "Release native build failed for $abi. Log: $ROOT/$LOG"
+            else
+                cargo ndk -t "$abi" -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build $ndk_jobs 2>&1 | tee -a "$ROOT/$LOG" || fail "Debug native build failed for $abi. Log: $ROOT/$LOG"
             fi
         fi
-    else
-        if [[ "$MODE" == "release" ]]; then
-            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build --release $ndk_jobs 2>&1 | tee "$ROOT/$LOG"; then
-                fail "Release native build failed. Log: $ROOT/$LOG"
-            fi
-        else
-            if ! cargo ndk $NDK_T -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build $ndk_jobs 2>&1 | tee "$ROOT/$LOG"; then
-                fail "Debug native build failed. Log: $ROOT/$LOG"
-            fi
+    done
+    unset BINDGEN_EXTRA_CLANG_ARGS
+
+    # Fail closed on a stubbed 32-bit scripting engine: the user's own phone is armv7, and a
+    # library that links but carries no code would break expressions only there.
+    local a64_lib="$ANDROID_DIR/jniLibs/arm64-v8a/libboa_engine.so"
+    local v7_lib="$ANDROID_DIR/jniLibs/armeabi-v7a/libboa_engine.so"
+    if [[ -f "$a64_lib" && -f "$v7_lib" ]]; then
+        local s64 s7
+        s64=$(stat -c %s "$a64_lib")
+        s7=$(stat -c %s "$v7_lib")
+        echo "  -> libboa_engine.so: arm64 $s64 bytes, armv7 $s7 bytes"
+        if (( s7 * 2 < s64 )); then
+            fail "the 32-bit scripting engine is a stub ($s7 bytes against $s64 on arm64); expressions and scripts would break on armv7 phones. Fix the armv7 build or build arm64 only."
         fi
     fi
 

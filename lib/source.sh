@@ -166,6 +166,19 @@ checkout_app_source() {
         mv "$src_tmp" "$ROOT/$SRC"
     fi
 
+    # Pin the engine to an exact commit when one is given: a release must be built from bytes
+    # that were reviewed, not from whatever the tag or branch pointed at that day.
+    if [[ -n "${NOVA_UPSTREAM_SHA:-}" ]]; then
+        git -C "$ROOT/$SRC" fetch --depth 1 origin "$NOVA_UPSTREAM_SHA" >/dev/null 2>&1 || true
+        git -C "$ROOT/$SRC" -c advice.detachedHead=false checkout --detach "$NOVA_UPSTREAM_SHA" >/dev/null 2>&1 \
+            || fail "Could not check the $TITLE source out at the pinned commit $NOVA_UPSTREAM_SHA."
+        local pinned_head
+        pinned_head="$(git -C "$ROOT/$SRC" rev-parse HEAD 2>/dev/null || true)"
+        [[ "$pinned_head" == "$NOVA_UPSTREAM_SHA" ]] \
+            || fail "The $TITLE source is at ${pinned_head:-nothing}, not at the pinned commit $NOVA_UPSTREAM_SHA. Refusing to build from an unexpected source."
+        echo "  -> source pinned at $NOVA_UPSTREAM_SHA"
+    fi
+
     # Export upstream release commit SHA and build date for the app being built.
     APP_COMMIT_SHA="$(git -C "$ROOT/$SRC" rev-parse HEAD 2>/dev/null || true)"
     BUILD_DATE="$(date -u +%Y-%m-%d)"

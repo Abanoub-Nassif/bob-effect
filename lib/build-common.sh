@@ -231,9 +231,12 @@ fi
 UPDATER_DIR="$ANDROID_DIR/java/com/artcraft/updater"
 if [[ -d "$ANDROID_DIR/java" ]]; then
     mkdir -p "$UPDATER_DIR"
+    # The app's own version: a release tag on the app repository is what the check compares
+    # against (the builder's version would never match the app's releases).
+    UPDATER_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
     python3 "$ROOT/lib/cargo_patches.py" install-updater "$ROOT/templates/android/UpdateCheck.java" "$UPDATER_DIR/UpdateCheck.java" \
-        "$BUILDER_VERSION" "$UPDATE_API_URL" "$UPDATE_PAGE_URL"
-    echo "  -> installed the update checker (builder version $BUILDER_VERSION)"
+        "$UPDATER_VERSION" "$UPDATE_API_URL" "$UPDATE_PAGE_URL"
+    echo "  -> installed the update checker (app version $UPDATER_VERSION)"
 fi
 
 IME_DIR="$ANDROID_DIR/java/com/artcraft/ime"

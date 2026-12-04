@@ -36,7 +36,7 @@ import java.util.concurrent.Executors;
 public final class UpdateCheck {
     private static final String TAG = "ArtCraftUpdate";
 
-    /** The builder version baked into this APK. */
+    /** The app version baked into this APK. */
     private static final String BUILDER_VERSION = "__BUILDER_VERSION__";
 
     /** GitHub's "latest release" endpoint for the builder's repository. */
@@ -53,6 +53,9 @@ public final class UpdateCheck {
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
 
+    /** The check runs at most once per app process, whatever calls {@link #start}. */
+    private static final java.util.concurrent.atomic.AtomicBoolean STARTED = new java.util.concurrent.atomic.AtomicBoolean(false);
+
     private UpdateCheck() {
     }
 
@@ -61,16 +64,21 @@ public final class UpdateCheck {
      * happens off the main thread and the result, if any, is posted back to it.
      */
     public static void start(final Activity activity) {
-        if (activity == null) {
+        if (activity == null || !STARTED.compareAndSet(false, true)) {
             return;
         }
+        // A weak reference: the delayed check must never keep a destroyed Activity alive.
+        final java.lang.ref.WeakReference<Activity> weak = new java.lang.ref.WeakReference<>(activity);
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override
             public void run() {
                 WORKER.execute(new Runnable() {
                     @Override
                     public void run() {
-                        check(activity);
+                        Activity live = weak.get();
+                        if (live != null) {
+                            check(live);
+                        }
                     }
                 });
             }
