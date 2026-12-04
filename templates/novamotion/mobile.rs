@@ -17,6 +17,8 @@ static PAGE: AtomicU8 = AtomicU8::new(0);
 static SHEET: AtomicU8 = AtomicU8::new(0);
 static EDIT_TAB: AtomicU8 = AtomicU8::new(0);
 static FULL_TL: AtomicU8 = AtomicU8::new(0);
+static EFX_CAT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static EFX_Q: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 pub const APP_NAME: &str = "Nova Motion";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -450,7 +452,7 @@ fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look:
             edit_tabs(app, ui, top);
             edit_body(app, ui, rest);
         }
-        P_EFFECTS => panel(app, ui, PanelKind::EffectsPresets, tool),
+        P_EFFECTS => effects_tab(app, ui, tool, &p),
         P_MEDIA => panel(app, ui, PanelKind::Project, tool),
         P_MORE => more_page(app, ui, tool, &p),
         _ => quick_actions(app, ui, tool, &p),
@@ -826,6 +828,94 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
+fn tap_card(ui: &mut Ui, id: &str, rect: Rect, label: &str, fill: Color32, text: &str, hint: &str, p: &Pal) -> bool {
+    let resp = ui.interact(rect, egui::Id::new(("nova-fx", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    let f = if resp.is_pointer_button_down_on() { fill.gamma_multiply(0.8) } else { fill };
+    ui.painter().rect_filled(rect, 14.0, f);
+    ui.painter().text(rect.left_center() + vec2(14.0, if hint.is_empty() { 0.0 } else { -8.0 }), Align2::LEFT_CENTER, text, font(14.5), Color32::WHITE);
+    if !hint.is_empty() {
+        ui.painter().text(rect.left_center() + vec2(14.0, 11.0), Align2::LEFT_CENTER, hint, font(11.5), p.dim);
+    }
+    resp.clicked()
+}
+
+/// Effects: search box, coloured category cards, then the effects of a category. Tap an effect
+/// to apply it to the selected layer (same engine command as the original panel).
+fn effects_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let mut q = EFX_Q.lock().map(|g| g.clone()).unwrap_or_default();
+    let cat = EFX_CAT.lock().map(|g| g.clone()).unwrap_or_default();
+    let sr = Rect::from_min_size(pos2(r.min.x + 14.0, r.min.y + 8.0), vec2(r.width() - 28.0, 40.0));
+    ui.painter().rect_filled(sr, 20.0, p.card);
+    let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(false).desired_width(sr.width() - 28.0));
+    te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, a11y("Search effects")));
+    if let Ok(mut g) = EFX_Q.lock() {
+        *g = q.clone();
+    }
+    let area = Rect::from_min_max(pos2(r.min.x + 14.0, sr.max.y + 8.0), pos2(r.max.x - 14.0, r.max.y));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-fx-scroll"));
+    child.set_clip_rect(area.intersect(ui.clip_rect()));
+    let all = effectcraft_engine::effects::all();
+    let ql = q.trim().to_lowercase();
+    let mut apply: Option<&'static str> = None;
+    let mut set_cat: Option<String> = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = ui.available_width();
+        if ql.is_empty() && cat.is_empty() {
+            let cols = if w > 520.0 { 3 } else { 2 };
+            let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+            let cats: Vec<&str> = effectcraft_engine::effects::categories().into_iter().filter(|c| all.iter().any(|e| e.category == *c)).collect();
+            for (row_i, chunk) in cats.chunks(cols).enumerate() {
+                let (rowr, _) = ui.allocate_exact_size(vec2(w, 64.0), Sense::hover());
+                ui.add_space(8.0);
+                for (i, c) in chunk.iter().enumerate() {
+                    let rect = Rect::from_min_size(rowr.min + vec2(i as f32 * (cw + 10.0), 0.0), vec2(cw, 64.0));
+                    let (r0, g0, b0) = CLIP_HUES[(row_i * cols + i) % CLIP_HUES.len()];
+                    let n = all.iter().filter(|e| e.category == *c).count();
+                    if tap_card(ui, c, rect, &format!("Category: {c}"), Color32::from_rgb(r0 / 2 + 20, g0 / 2 + 20, b0 / 2 + 20), c, &format!("{n} effects"), p) {
+                        set_cat = Some((*c).to_string());
+                    }
+                }
+            }
+        } else {
+            if ql.is_empty() {
+                let (rect, _) = ui.allocate_exact_size(vec2(w, 44.0), Sense::hover());
+                ui.add_space(6.0);
+                if tap_card(ui, "back", rect, "Back to categories", p.card, &format!("<  {cat}"), "", p) {
+                    set_cat = Some(String::new());
+                }
+            }
+            let mut n = 0;
+            for e in all.iter().filter(|e| if ql.is_empty() { e.category == cat } else { e.name.to_lowercase().contains(&ql) }) {
+                let (rect, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
+                ui.add_space(6.0);
+                if tap_card(ui, e.id, rect, &format!("Effect: {}", e.name), p.card, e.name, e.category, p) {
+                    apply = Some(e.id);
+                }
+                n += 1;
+            }
+            if n == 0 {
+                ui.label("No effects match.");
+            }
+        }
+    });
+    if let Some(c) = set_cat
+        && let Ok(mut g) = EFX_CAT.lock()
+    {
+        *g = c;
+    }
+    if let Some(id) = apply {
+        if app.session.state.selected_layers.is_empty() {
+            app.ui.status = "Select a layer first (Layers tab), then tap an effect.".into();
+        } else {
+            match app.session.execute("effect.apply", json!({"effect": id})) {
+                Ok(_) => app.ui.status = format!("Applied {id}"),
+                Err(e) => app.ui.status = e.to_string(),
+            }
+        }
+    }
+}
+
 fn edit_tabs(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
     let p = pal(app);
     let labels = ["Properties", "Effect controls", "Text"];
@@ -1152,6 +1242,16 @@ mod nova_shell {
         click(&mut hz, &first);
         assert!(!hz.state().session.state.selected_layers.is_empty(), "layer card did not select");
         shot(&mut hz, &format!("{tag}-layers-selected"));
+        click(&mut hz, "Effects");
+        shot(&mut hz, &format!("{tag}-fx-cats"));
+        click(&mut hz, "Category: Blur & Sharpen");
+        shot(&mut hz, &format!("{tag}-fx-list"));
+        click(&mut hz, "Effect: Gaussian Blur");
+        assert!(hz.state().ui.status.starts_with("Applied"), "effect was not applied: {}", hz.state().ui.status);
+        click(&mut hz, "Back to categories");
+        click(&mut hz, "Edit");
+        shot(&mut hz, &format!("{tag}-edit-sliders"));
+        assert!(hz.query_by_label("nova:Slider: Opacity").is_some(), "opacity slider missing");
         click(&mut hz, "Preview");
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         click(&mut hz, "Duplicate");
