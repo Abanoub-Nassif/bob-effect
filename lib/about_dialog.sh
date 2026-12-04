@@ -18,21 +18,20 @@ app = sys.argv[2]
 title = sys.argv[3]
 
 DISCLAIMER_P1 = (
-    "We are an independent group of people who love ArtCraft very much "
-    "and want to make them available for android. We are not "
-    "affiliated with, related to or endorsed by ArtCraft / Storytold "
-    "and all our ports are completely unofficial"
+    "Nova Motion is an unofficial phone and tablet app built on the open source "
+    "EffectCraft (MIT or Apache-2.0). It is not made by, affiliated with or endorsed "
+    "by EffectCraft or Storytold. The Android shell is based on MostafaXS1/artcraft-android (MIT)."
 )
 DISCLAIMER_P2 = (
-    "Please direct any bugs/issues related to Android porting to our GitHub. "
-    "Do NOT go asking for help in the official ArtCraft discord server, "
-    "Mailing list, or GitHub. They don't maintain mobile apps. Don't waste their time"
+    "Please send bugs about this app to the Nova Motion GitHub page. "
+    "Do NOT ask for help in the official EffectCraft channels, "
+    "they do not maintain this app."
 )
-DISCLAIMER_URL = "https://github.com/MostafaXS1/artcraft-android"
-DISCLAIMER_LINK_TEXT = "Source code: github.com/MostafaXS1/artcraft-android"
+DISCLAIMER_URL = "https://github.com/Abanoub-Nassif/nova-motion"
+DISCLAIMER_LINK_TEXT = "Nova Motion: github.com/Abanoub-Nassif/nova-motion"
 
 MARKER = "You are using an unofficial android port of"
-MARKER_P2 = "Do NOT go asking for help in the official ArtCraft discord server"
+MARKER_P2 = "Do NOT ask for help in the official EffectCraft channels"
 
 
 def patch_file(path: Path, target: str, replacement: str) -> bool:

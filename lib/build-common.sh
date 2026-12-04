@@ -141,9 +141,9 @@ APP="${RAW_APP#-}"
 [[ "$APP" != -* && "$APP" =~ ^[a-z]+$ ]] || { echo "Invalid app name: $RAW_APP" >&2; usage; exit 2; }
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILDER_VERSION="0.7.3"
-UPDATE_API_URL="https://api.github.com/repos/MostafaXS1/artcraft-android/releases/latest"
-UPDATE_PAGE_URL="https://github.com/MostafaXS1/artcraft-android/releases/latest"
+BUILDER_VERSION="1.0.0"
+UPDATE_API_URL="https://api.github.com/repos/Abanoub-Nassif/nova-motion/releases/latest"
+UPDATE_PAGE_URL="https://github.com/Abanoub-Nassif/nova-motion/releases/latest"
 
 mkdir -p "$ROOT/source" "$ROOT/build" "$ROOT/output" "$ROOT/logs" "$ROOT/keys" "$ROOT/adapters"
 

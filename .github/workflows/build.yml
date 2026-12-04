@@ -47,7 +47,7 @@ jobs:
         run: |
           mkdir -p keys
           if [ "${{ inputs.mode }}" = "debug" ]; then S=build-debug.sh; else S=build.sh; fi
-          bash $S -effectcraft -${{ inputs.source }} -appname="Nova Motion" -packagename=com.novamotion.app
+          bash $S -effectcraft -${{ inputs.source }} -appname="Nova Motion" -packagename=com.novamotion.app -appicon=$PWD/assets/novamotion/icon.png
       - uses: actions/upload-artifact@v4
         with:
           name: apk
