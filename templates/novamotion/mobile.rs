@@ -1313,9 +1313,10 @@ mod nova_shell {
         click(&mut hz, "Category: Blur & Sharpen");
         shot(&mut hz, &format!("{tag}-fx-list"));
         let lid0 = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
-        click(&mut hz, "Effect: Gaussian Blur");
+        let fx_name = effectcraft_engine::effects::all().into_iter().find(|e| e.category == "Blur & Sharpen").map(|e| e.name).expect("no blur effect");
+        click(&mut hz, &format!("Effect: {fx_name}"));
         let after = hz.state_mut().session.execute("layer.tree", json!({"layer": lid0})).map(|v| v.to_string()).unwrap_or_default();
-        assert!(after.contains("Gaussian"), "effect was not applied to the layer: {after}");
+        assert!(after.contains(fx_name), "effect {fx_name} was not applied to the layer");
         click(&mut hz, "Back to categories");
         click(&mut hz, "Media");
         shot(&mut hz, &format!("{tag}-media"));
