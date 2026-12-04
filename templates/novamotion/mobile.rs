@@ -451,7 +451,7 @@ fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look:
             edit_body(app, ui, rest);
         }
         P_EFFECTS => effects_tab(app, ui, tool, &p),
-        P_MEDIA => panel(app, ui, PanelKind::Project, tool),
+        P_MEDIA => media_tab(app, ui, tool, &p),
         P_MORE => more_page(app, ui, tool, &p),
         _ => quick_actions(app, ui, tool, &p),
     }
@@ -911,6 +911,77 @@ fn effects_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
+/// Media: an Import card and a grid of the project's items. Tap a clip to put it on the timeline
+/// at the playhead; tap a composition or solid to select it.
+fn media_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    use effectcraft_engine::project::ItemKind;
+    let ctx = ui.ctx().clone();
+    let items: Vec<(u64, String, &'static str, bool)> = app
+        .session
+        .project
+        .items
+        .values()
+        .filter(|i| !matches!(i.kind, ItemKind::Folder))
+        .map(|i| {
+            let (k, foot) = match &i.kind {
+                ItemKind::Comp(_) => ("Composition", false),
+                ItemKind::Footage(_) => ("Clip", true),
+                ItemKind::Solid(_) => ("Solid", false),
+                ItemKind::Folder => ("Folder", false),
+            };
+            (i.id.0, i.name.clone(), k, foot)
+        })
+        .collect();
+    let area = Rect::from_min_max(pos2(r.min.x + 14.0, r.min.y + 8.0), pos2(r.max.x - 14.0, r.max.y));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-media"));
+    child.set_clip_rect(area.intersect(ui.clip_rect()));
+    let mut import = false;
+    let mut tapped: Option<(u64, bool)> = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(vec2(w, 56.0), Sense::hover());
+        ui.add_space(10.0);
+        if card_row(ui, "media-import", rect, "Import media", "Import media", "Video, image or audio from your phone", Ic::Footage, true, p) {
+            import = true;
+        }
+        let cols = if w > 520.0 { 4 } else { 3 };
+        let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+        for (ri, chunk) in items.chunks(cols).enumerate() {
+            let (rowr, _) = ui.allocate_exact_size(vec2(w, cw * 0.8), Sense::hover());
+            ui.add_space(10.0);
+            for (i, (id, name, kind, foot)) in chunk.iter().enumerate() {
+                let rect = Rect::from_min_size(rowr.min + vec2(i as f32 * (cw + 10.0), 0.0), vec2(cw, cw * 0.8));
+                let (r0, g0, b0) = CLIP_HUES[(ri * cols + i) % CLIP_HUES.len()];
+                let resp = ui.interact(rect, egui::Id::new(("nova-media-item", *id)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Media: {name}"))));
+                ui.painter().rect_filled(rect, 14.0, Color32::from_rgb(r0, g0, b0));
+                let pt = ui.painter().with_clip_rect(rect.shrink(4.0));
+                pt.text(rect.left_bottom() + vec2(10.0, -22.0), Align2::LEFT_BOTTOM, name, font(12.5), Color32::WHITE);
+                pt.text(rect.left_bottom() + vec2(10.0, -8.0), Align2::LEFT_BOTTOM, *kind, font(10.5), Color32::from_white_alpha(200));
+                if resp.clicked() {
+                    tapped = Some((*id, *foot));
+                }
+            }
+        }
+        if items.is_empty() {
+            ui.add_space(16.0);
+            ui.label("Nothing here yet. Tap Import media.");
+        }
+    });
+    if import {
+        run(app, &ctx, "file.import");
+    }
+    if let Some((id, foot)) = tapped {
+        let _ = app.session.execute("project.select", json!({"items": [id]}));
+        if foot {
+            match app.session.execute("footage.overlayEdit", json!({"item": id})) {
+                Ok(_) => app.ui.status = "Added to the timeline".into(),
+                Err(e) => app.ui.status = e.to_string(),
+            }
+        }
+    }
+}
+
 fn edit_tabs(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
     let p = pal(app);
     let labels = ["Properties", "Effect controls", "Text"];
@@ -1246,6 +1317,9 @@ mod nova_shell {
         let after = hz.state_mut().session.execute("layer.tree", json!({"layer": lid0})).map(|v| v.to_string()).unwrap_or_default();
         assert!(after.contains("Gaussian"), "effect was not applied to the layer: {after}");
         click(&mut hz, "Back to categories");
+        click(&mut hz, "Media");
+        shot(&mut hz, &format!("{tag}-media"));
+        assert!(hz.query_by_label("nova:Import media").is_some(), "import card missing");
         click(&mut hz, "Edit");
         shot(&mut hz, &format!("{tag}-edit-sliders"));
         assert!(hz.query_by_label("nova:Slider: Opacity").is_some(), "opacity slider missing");
