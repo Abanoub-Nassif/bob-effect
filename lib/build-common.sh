@@ -203,6 +203,7 @@ bash "$ROOT/lib/subcraft.sh" "$ROOT/$SRC" "$APP" "$TITLE"
 bash "$ROOT/lib/topbar_modifiers.sh" "$ROOT/$SRC" "$APP" "$TITLE" "$NO_BUTTONS"
 bash "$ROOT/lib/about_dialog.sh" "$ROOT/$SRC" "$APP" "$TITLE"
 bash "$ROOT/lib/fullscreen_toggle.sh" --patch-src "$ROOT/$SRC" "$APP" "$TITLE"
+python3 "$ROOT/lib/novamotion.py" "$ROOT" "$ROOT/$SRC" "$APP"
 
 # 5. Generate or prepare NativeActivity launcher
 ANDROID_DIR="$ROOT/$SRC/apps/$APP-android"
