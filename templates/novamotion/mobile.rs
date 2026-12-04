@@ -414,6 +414,7 @@ fn panel(app: &mut EffectcraftApp, ui: &mut Ui, kind: PanelKind, r: Rect) {
 fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look: Look) {
     let viewer = panels::viewers::active_panel(app);
     let p = pal(app);
+    let body = tools_row(app, ui, body, &p);
     let gap = 4.0;
     let bar_h = 48.0;
     let landscape = body.width() > body.height() * 1.15;
@@ -449,6 +450,63 @@ fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look:
         P_MORE => more_page(app, ui, tool, &p),
         _ => quick_actions(app, ui, tool, &p),
     }
+}
+
+const TOOL_SLOTS: [(&str, usize); 12] = [
+    ("Select", 0), ("Hand", 1), ("Zoom", 2), ("Orbit", 3), ("Rotate", 6), ("Shape", 8),
+    ("Pen", 9), ("Type", 10), ("Brush", 11), ("Eraser", 13), ("Roto", 14), ("Puppet", 15),
+];
+
+/// Touch tools row above the viewer (Selection, Hand, Zoom, camera, shapes, pen, text, ...), plus
+/// a second row with the variants of the chosen tool. Returns the rest of the body.
+fn tools_row(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) -> Rect {
+    use crate::state::Tool;
+    let variants: Vec<Tool> = Tool::SLOTS.iter().find(|s| s.contains(&app.ui.tool)).filter(|s| s.len() > 1).map(|s| s.to_vec()).unwrap_or_default();
+    let h1 = 44.0;
+    let h2 = if variants.is_empty() { 0.0 } else { 40.0 };
+    let r1 = Rect::from_min_size(body.min, vec2(body.width(), h1));
+    let r2 = Rect::from_min_size(pos2(body.min.x, body.min.y + h1), vec2(body.width(), h2));
+    let mut pick: Option<(usize, Tool)> = None;
+    let mut row = |ui: &mut Ui, r: Rect, items: Vec<(String, String, bool, Option<(usize, Tool)>)>, id: &str| {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 4.0))).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt(id));
+        child.set_clip_rect(r.intersect(ui.clip_rect()));
+        egui::ScrollArea::horizontal().id_salt(id).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (i, (label, shown, on, act)) in items.into_iter().enumerate() {
+                let w = 22.0 + shown.chars().count() as f32 * 8.0;
+                let (rect, _) = ui.allocate_exact_size(vec2(w.max(56.0), 34.0), Sense::hover());
+                let resp = ui.interact(rect, egui::Id::new(("nova-tool", id, i)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&label)));
+                let fill = if on { p.accent } else if resp.is_pointer_button_down_on() { p.line } else { p.card };
+                ui.painter().rect_filled(rect, 17.0, fill);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &shown, font(12.5), if on { Color32::WHITE } else { p.text });
+                if resp.clicked() {
+                    pick = act;
+                }
+            }
+        });
+    };
+    let main: Vec<_> = TOOL_SLOTS
+        .iter()
+        .map(|(n, si)| {
+            let slot = Tool::SLOTS[*si];
+            let cur = app.ui.slot_tools.get(*si).copied().unwrap_or(slot[0]);
+            (format!("Tool: {n}"), (*n).to_string(), slot.contains(&app.ui.tool), Some((*si, cur)))
+        })
+        .collect();
+    row(ui, r1, main, "nova-tools");
+    if h2 > 0.0 {
+        let si = Tool::SLOTS.iter().position(|s| s.contains(&app.ui.tool)).unwrap_or(0);
+        let v: Vec<_> = variants.iter().map(|t| (format!("Variant: {}", t.label()), t.label().replace(" Tool", ""), *t == app.ui.tool, Some((si, *t)))).collect();
+        row(ui, r2, v, "nova-variants");
+    }
+    if let Some((si, t)) = pick {
+        app.ui.tool = t;
+        if let Some(sv) = app.ui.slot_tools.get_mut(si) {
+            *sv = t;
+        }
+    }
+    Rect::from_min_max(pos2(body.min.x, r2.max.y), body.max)
 }
 
 fn clock(secs: f64) -> String {
@@ -903,6 +961,16 @@ mod nova_shell {
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0 + 1), "duplicate did not add a layer");
         click(&mut hz, "Delete");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "delete did not remove a layer");
+        use crate::state::Tool;
+        for (l, t) in [("Hand", Tool::Hand), ("Zoom", Tool::Zoom), ("Pen", Tool::Pen), ("Type", Tool::Type), ("Select", Tool::Selection)] {
+            click(&mut hz, &format!("Tool: {l}"));
+            assert_eq!(hz.state().ui.tool, t, "tool {l}");
+        }
+        click(&mut hz, "Tool: Shape");
+        shot(&mut hz, &format!("{tag}-tools-shape"));
+        click(&mut hz, "Variant: Ellipse Tool");
+        assert_eq!(hz.state().ui.tool, Tool::Ellipse, "shape variant");
+        click(&mut hz, "Tool: Select");
         click(&mut hz, "Play");
         hz.run_steps(4);
         assert!(hz.state().playback.playing, "play did not start");
