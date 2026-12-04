@@ -68,7 +68,7 @@ fn look_for(full: Rect) -> Look {
         2 => Look::Tablet,
         3 => Look::Desktop,
         _ => {
-            if cfg!(target_os = "android") {
+            if cfg!(target_os = "android") || std::env::var_os("NOVA_FORCE_TOUCH").is_some() {
                 if full.width().min(full.height()) < 600.0 { Look::Phone } else { Look::Tablet }
             } else {
                 Look::Desktop
@@ -97,6 +97,16 @@ fn pal(app: &EffectcraftApp) -> Pal {
     Pal { bg: t.app_bg, bar: t.header_bg, card: t.panel_bg, accent: t.accent, text: t.text, dim: t.text_dim, line: t.separator }
 }
 
+#[cfg(test)]
+fn a11y(label: &str) -> String {
+    format!("nova:{label}")
+}
+
+#[cfg(not(test))]
+fn a11y(label: &str) -> String {
+    label.to_string()
+}
+
 fn font(size: f32) -> FontId {
     FontId::proportional(size)
 }
@@ -104,6 +114,7 @@ fn font(size: f32) -> FontId {
 /// A flat touch button; returns true when tapped.
 fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32) -> bool {
     let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
     let fill = if on { p.accent.gamma_multiply(0.30) } else if resp.hovered() || resp.is_pointer_button_down_on() { p.line } else { Color32::TRANSPARENT };
     ui.painter().rect_filled(r.shrink(2.0), 10.0, fill);
     let col = if on { p.accent } else { p.text };
@@ -293,6 +304,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
     for (label, cmd, primary) in [("New project", "file.newProject", true), ("Open project", "file.open", false), ("New composition", "app.newComp", false)] {
         let r = Rect::from_min_size(pos2(x, y), vec2(w, 56.0));
         let resp = ui.interact(r, egui::Id::new(("home", cmd)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
         let fill = if primary { p.accent } else { p.card };
         ui.painter().rect_filled(r, 14.0, if resp.hovered() { fill.gamma_multiply(1.1) } else { fill });
         ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(16.0), if primary { Color32::WHITE } else { p.text });
@@ -361,6 +373,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     for (label, cmd) in rows {
         let r = Rect::from_min_size(pos2(x, y), vec2(w, 52.0));
         let resp = ui.interact(r, egui::Id::new(("more", cmd)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
         ui.painter().rect_filled(r, 12.0, if resp.hovered() { p.line } else { p.card });
         ui.painter().text(r.left_center() + vec2(16.0, 0.0), Align2::LEFT_CENTER, label, font(15.0), p.text);
         if resp.clicked() {
@@ -470,5 +483,142 @@ fn add_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, phone: 
         }
     } else if scrim.clicked() && !r.contains(scrim.interact_pointer_pos().unwrap_or(pos2(-1.0, -1.0))) {
         SHEET.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Test and tooling hooks.
+pub fn current_page() -> u8 {
+    PAGE.load(Ordering::Relaxed)
+}
+
+pub fn set_page(v: u8) {
+    PAGE.store(v, Ordering::Relaxed);
+}
+
+pub fn sheet_open() -> bool {
+    SHEET.load(Ordering::Relaxed) == 1
+}
+
+#[cfg(test)]
+mod nova_shell {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+
+    fn shots_dir() -> Option<std::path::PathBuf> {
+        let d = std::path::PathBuf::from(std::env::var_os("NOVA_SHOTS")?);
+        std::fs::create_dir_all(&d).ok()?;
+        Some(d)
+    }
+
+    fn shot(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, name: &str) {
+        h.run_steps(3);
+        if let Some(d) = shots_dir() {
+            match h.render() {
+                Ok(img) => {
+                    img.save(d.join(format!("{name}.png"))).expect("save screenshot");
+                }
+                Err(e) => panic!("render {name}: {e}"),
+            }
+        }
+    }
+
+    fn app(w: f32, h: f32) -> egui_kittest::Harness<'static, EffectcraftApp> {
+        let mut session = effectcraft_engine::Session::default();
+        session.execute("comp.new", json!({"width": 640, "height": 360, "duration": 4, "name": "Demo"})).unwrap();
+        session.execute("layer.newSolid", json!({"color": "#2a5bd7", "width": 640, "height": 360})).unwrap();
+        egui_kittest::Harness::builder()
+            .with_size(vec2(w, h))
+            .with_pixels_per_point(2.0)
+            .with_context_setup(crate::framework::install_headless)
+            .build_eframe(|_| EffectcraftApp::new(session))
+    }
+
+    fn click(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str) {
+        h.get_by_label(&format!("nova:{label}")).click();
+        h.run_steps(3);
+    }
+
+    fn run_look(w: f32, h: f32, layout: u8, tag: &str) {
+        LAYOUT.store(layout, Ordering::Relaxed);
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        let mut hz = app(w, h);
+        hz.state_mut().ui.start_screen = true;
+        hz.run_steps(4);
+        shot(&mut hz, &format!("{tag}-home"));
+        for l in ["New project", "Open project", "New composition", "Settings", "Updates"] {
+            assert!(hz.query_by_label(&format!("nova:{l}")).is_some(), "home button missing: {l}");
+        }
+        click(&mut hz, "Updates");
+        assert_eq!(current_page(), P_UPDATES);
+        shot(&mut hz, &format!("{tag}-updates"));
+        click(&mut hz, "< Back");
+        assert_eq!(current_page(), P_MORE);
+        hz.state_mut().ui.start_screen = false;
+        hz.run_steps(4);
+        for (label, page) in [("Preview", P_PREVIEW), ("Layers", P_LAYERS), ("Edit", P_EDIT), ("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)] {
+            click(&mut hz, label);
+            assert_eq!(current_page(), page, "{label}");
+            shot(&mut hz, &format!("{tag}-{}", label.to_lowercase()));
+        }
+        for (label, page, name) in [("Settings", P_SETTINGS, "settings"), ("Updates", P_UPDATES, "updates2"), ("About", P_ABOUT, "about")] {
+            click(&mut hz, "More");
+            click(&mut hz, label);
+            assert_eq!(current_page(), page, "{label}");
+            shot(&mut hz, &format!("{tag}-{name}"));
+        }
+        click(&mut hz, "More");
+        click(&mut hz, "Settings");
+        for l in ["Auto", "Phone", "Tablet", "Landscape", "Portrait", "Auto-rotate"] {
+            assert!(hz.query_by_label(l).is_some(), "settings option missing: {l}");
+        }
+        hz.get_by_label("Landscape").click();
+        hz.run_steps(3);
+        assert_eq!(orientation_choice(), 1);
+        hz.get_by_label("Portrait").click();
+        hz.run_steps(3);
+        assert_eq!(orientation_choice(), 2);
+        hz.get_by_label("Auto-rotate").click();
+        hz.run_steps(3);
+        assert_eq!(orientation_choice(), 0);
+        click(&mut hz, "Preview");
+        click(&mut hz, "+");
+        assert!(sheet_open());
+        shot(&mut hz, &format!("{tag}-add"));
+        for l in ["3D object (cube, sphere, ...)", "Text", "Solid (colour layer)", "Null object", "Footage (video, image, audio)", "New composition"] {
+            assert!(hz.query_by_label(&format!("nova:{l}")).is_some(), "add item missing: {l}");
+        }
+        click(&mut hz, "3D object (cube, sphere, ...)");
+        assert!(!sheet_open());
+        assert!(hz.state().dialog.is_some(), "3D object dialog did not open");
+        shot(&mut hz, &format!("{tag}-3d-dialog"));
+        hz.state_mut().dialog = None;
+        hz.run_steps(2);
+        click(&mut hz, "+");
+        click(&mut hz, "Text");
+        hz.run_steps(2);
+        hz.state_mut().dialog = None;
+        click(&mut hz, "Undo");
+        click(&mut hz, "Redo");
+    }
+
+    #[test]
+    fn nova_shell_phone_portrait() {
+        run_look(412.0, 892.0, 1, "phone-portrait");
+    }
+
+    #[test]
+    fn nova_shell_phone_landscape() {
+        run_look(892.0, 412.0, 1, "phone-landscape");
+    }
+
+    #[test]
+    fn nova_shell_tablet_landscape() {
+        run_look(1280.0, 800.0, 2, "tablet-landscape");
+    }
+
+    #[test]
+    fn nova_shell_tablet_portrait() {
+        run_look(800.0, 1280.0, 2, "tablet-portrait");
     }
 }

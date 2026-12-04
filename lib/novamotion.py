@@ -25,6 +25,13 @@ t = lib_rs.read_text(encoding="utf-8")
 if "pub mod mobile;" not in t:
     lib_rs.write_text(t.rstrip() + "\npub mod mobile;\n", encoding="utf-8")
 
+if not (ui / "android_fullscreen.rs").exists():
+    # host test checkouts have no builder patches: provide the module the shell's Settings page uses
+    (ui / "android_fullscreen.rs").write_text((root / "templates" / "android" / "android_fullscreen.rs").read_text(encoding="utf-8"), encoding="utf-8")
+    t = lib_rs.read_text(encoding="utf-8")
+    if "mod android_fullscreen;" not in t:
+        lib_rs.write_text(t.rstrip() + "\npub mod android_fullscreen;\n", encoding="utf-8")
+
 edit(ui / "dock_ui.rs", "    fn panel_body(&mut self,", "    pub(crate) fn panel_body(&mut self,")
 
 frame = ui / "app" / "frame.rs"
