@@ -414,6 +414,14 @@ fn panel(app: &mut EffectcraftApp, ui: &mut Ui, kind: PanelKind, r: Rect) {
 fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look: Look) {
     let viewer = panels::viewers::active_panel(app);
     let p = pal(app);
+    if FULL_TL.load(Ordering::Relaxed) == 1 {
+        // The timeline takes the whole screen: play bar on top, bars under it, "Simple" in the bar.
+        let br = Rect::from_min_size(body.min, vec2(body.width(), 48.0));
+        transport(app, ui, br, &p);
+        let tr = Rect::from_min_max(pos2(body.min.x, br.max.y + 4.0), body.max);
+        touch_timeline(app, ui, tr, &p);
+        return;
+    }
     let body = tools_row(app, ui, body, &p);
     let gap = 4.0;
     let bar_h = 48.0;
@@ -438,11 +446,7 @@ fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look:
     }
     panel(app, ui, viewer, vr);
     transport(app, ui, br, &p);
-    if FULL_TL.load(Ordering::Relaxed) == 1 {
-        panel(app, ui, PanelKind::Timeline, tr);
-    } else {
-        touch_timeline(app, ui, tr, &p);
-    }
+    touch_timeline(app, ui, tr, &p);
     match page {
         P_LAYERS => layer_cards(app, ui, tool, &p),
         P_EDIT => {
@@ -694,7 +698,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     let n = rows.len().max(1) as f32;
     let area_h = r.height() - ruler_h - 6.0;
-    let row_h = (area_h / n).clamp(14.0, 30.0);
+    let row_h = (area_h / n).clamp(14.0, 44.0);
     let mut hit: Vec<(Rect, effectcraft_engine::project::LayerId)> = Vec::new();
     for (i, (id, name, a, b)) in rows.iter().enumerate() {
         let y = r.min.y + ruler_h + 4.0 + i as f32 * (row_h + 3.0);
