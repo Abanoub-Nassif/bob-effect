@@ -164,6 +164,7 @@ public class NativeEditorPlugin extends Plugin {
     final int frames = call.getInt("frames", 0);
     final boolean mute = call.getBoolean("mute", false);
     final float volume = call.getFloat("volume", 1f);
+    final float studio = call.getFloat("studio", 0f);
     if (input == null) { call.reject("no input"); return; }
     main.post(() -> {
       try {
@@ -189,6 +190,7 @@ public class NativeEditorPlugin extends Plugin {
           }
           List<AudioProcessor> ap = new ArrayList<>();
           List<Effect> vf = new ArrayList<>();
+          if (studio > 0f) ap.add(new StudioSoundProcessor(studio));
           if (volume != 1f) {
             androidx.media3.common.audio.ChannelMixingAudioProcessor cm = new androidx.media3.common.audio.ChannelMixingAudioProcessor();
             cm.putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.create(1, 1).scaleBy(volume));
