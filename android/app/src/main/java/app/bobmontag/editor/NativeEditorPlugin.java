@@ -72,6 +72,14 @@ public class NativeEditorPlugin extends Plugin {
     startActivityForResult(call, i, "pickResult");
   }
 
+  @PluginMethod
+  public void pickAudio(PluginCall call) {
+    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    i.addCategory(Intent.CATEGORY_OPENABLE);
+    i.setType("audio/*");
+    startActivityForResult(call, i, "pickResult");
+  }
+
   @ActivityCallback
   private void pickResult(PluginCall call, ActivityResult result) {
     if (call == null) return;
@@ -212,8 +220,20 @@ public class NativeEditorPlugin extends Plugin {
           File d = new File(getContext().getCacheDir(), frameDir);
           cvf.add(new OverlayEffect(ImmutableList.of(new FrameOverlay(d, fps, frames))));
         }
-        Composition composition = new Composition.Builder(
-            new androidx.media3.transformer.EditedMediaItemSequence(items))
+        List<androidx.media3.transformer.EditedMediaItemSequence> seqs = new ArrayList<>();
+        seqs.add(new androidx.media3.transformer.EditedMediaItemSequence(items));
+        try {
+          org.json.JSONArray snd = call.getArray("sounds");
+          long totalMs = 0;
+          for (double[] sg : segs) totalMs += (long) ((sg[1] - sg[0]) / sg[2]);
+          if (snd != null && snd.length() > 0 && totalMs > 0) {
+            File mixed = new File(getContext().getCacheDir(), "mix.wav");
+            AudioMixer.mix(getContext(), snd, totalMs, mixed);
+            EditedMediaItem mi2 = new EditedMediaItem.Builder(new MediaItem.Builder().setUri(Uri.fromFile(mixed)).build()).build();
+            seqs.add(new androidx.media3.transformer.EditedMediaItemSequence(ImmutableList.of(mi2)));
+          }
+        } catch (Exception e) { call.reject("sound mix failed: " + e.getMessage()); return; }
+        Composition composition = new Composition.Builder(seqs)
             .setEffects(new Effects(new ArrayList<AudioProcessor>(), cvf)).build();
         File outDir = getContext().getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
         if (outDir == null) outDir = getContext().getFilesDir();

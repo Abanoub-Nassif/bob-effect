@@ -8,7 +8,8 @@ import java.nio.ByteOrder;
 
 /** Decodes the first audio track of a media file to 16 kHz mono float PCM for whisper. */
 public class AudioDecoder {
-  public static float[] decode16kMono(String path) throws Exception {
+  public static float[] decode16kMono(String path) throws Exception { return decodeMono(path, 16000); }
+  public static float[] decodeMono(String path, int rate) throws Exception {
     MediaExtractor ex = new MediaExtractor();
     ex.setDataSource(path);
     int track = -1; MediaFormat fmt = null;
@@ -59,10 +60,10 @@ public class AudioDecoder {
       }
     }
     codec.stop(); codec.release(); ex.release();
-    if (srcRate == 16000) return java.util.Arrays.copyOf(buf, n);
-    int m = (int) ((long) n * 16000 / srcRate);
+    if (srcRate == rate) return java.util.Arrays.copyOf(buf, n);
+    int m = (int) ((long) n * rate / srcRate);
     float[] out = new float[m];
-    double step = srcRate / 16000.0;
+    double step = srcRate / (double) rate;
     for (int i = 0; i < m; i++) {
       double p = i * step; int a = (int) p; int b = Math.min(n - 1, a + 1); double fr = p - a;
       out[i] = (float) (buf[a] * (1 - fr) + buf[b] * fr);
