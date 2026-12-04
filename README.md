@@ -57,6 +57,8 @@ Made with test content generated in this repo, not personal media.
 2. Allow "install from this source" when Android asks, then install.
 3. Updates: open **Updates** in the app. It checks this repo's releases, downloads the new APK and installs it. A version already downloaded is not downloaded again.
 
+**Release integrity.** Every release must carry a `<apk name>.sha256` file next to the APK (one line: the SHA-256 hex, then the file name). The in-app updater refuses to download an APK without it, checks the hash, and before installing checks that the package name and signing key match the installed app and that the version is newer. Make it with `sha256sum BobMontag-X.apk > BobMontag-X.apk.sha256`. Test builds are signed with a debug key, so a test build cannot update to a release-signed build (uninstall first).
+
 The APK is big (about 104 MB) because it carries both speech models and both CPU types (armv7 and arm64).
 
 > **Status:** test build. It was checked in desktop Chrome and by compiling the Android project. It has not been verified on a real phone yet.
@@ -67,7 +69,7 @@ The APK is big (about 104 MB) because it carries both speech models and both CPU
 npm install
 ./scripts/fetch-whisper.sh     # whisper.cpp source (not stored in git)
 ./scripts/fetch-models.sh      # speech models (not stored in git)
-npx vite build && npx cap sync android
+npx vite build && npx cap sync android   # Capacitor 9 CLI needs Node 24+
 cd android && ./gradlew assembleDebug
 ```
 
