@@ -402,12 +402,6 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     if SHEET.load(Ordering::Relaxed) == 1 {
         add_sheet(app, ui, full, &p, phone);
     }
-    if !app.ui.status.is_empty() {
-        let r = Rect::from_min_size(pos2(full.min.x + 8.0, full.max.y - nav_h - 30.0), vec2(full.width() - 16.0, 26.0));
-        ui.painter().rect_filled(r, 8.0, p.card);
-        let s: String = app.ui.status.chars().take(110).collect();
-        ui.painter().text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, s, font(12.0), p.dim);
-    }
 }
 
 fn panel(app: &mut EffectcraftApp, ui: &mut Ui, kind: PanelKind, r: Rect) {
