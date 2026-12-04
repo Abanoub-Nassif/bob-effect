@@ -1323,8 +1323,10 @@ mod nova_shell {
         assert!(hz.query_by_label("nova:Import media").is_some(), "import card missing");
         click(&mut hz, "Edit");
         shot(&mut hz, &format!("{tag}-edit-sliders"));
-        assert!(hz.query_by_label("nova:Slider: Opacity").is_some(), "opacity slider missing");
+        assert!(hz.query_by_label("nova:Slider: Position X").is_some(), "position slider missing");
         click(&mut hz, "Preview");
+        assert_eq!(current_page(), P_PREVIEW, "page after Preview click");
+        assert!(hz.query_by_label("nova:Split").is_some(), "Split pill missing, page {}", current_page());
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         click(&mut hz, "Duplicate");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0 + 1), "duplicate did not add a layer");
