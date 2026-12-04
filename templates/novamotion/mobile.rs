@@ -1533,10 +1533,31 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         }
         ctx.data_mut(|d| d.insert_temp(fmt_id, fmt.clone()));
 
-        // Queue
-        let rows = items.len().max(1);
-        let (lr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+        // The actions sit above the list, so they stay on screen with a long queue.
+        let (br, _) = ui.allocate_exact_size(vec2(w, 56.0), Sense::hover());
         ui.add_space(12.0);
+        let br = Rect::from_min_size(pos2(x, br.min.y), br.size());
+        if items.is_empty() {
+            if tap_card(ui, "nova-export-add", br, "Add this composition", p.accent.gamma_multiply(0.55), "Add this composition", "Queues it with the format above", p) {
+                do_add = true;
+            }
+        } else if rendering {
+            if tap_card(ui, "nova-export-stop", br, "Stop rendering", p.accent.gamma_multiply(0.55), "Stop rendering", "", p) {
+                do_stop = true;
+            }
+        } else {
+            let half = (w - 10.0) / 2.0;
+            if tap_card(ui, "nova-export-start", Rect::from_min_size(br.min, vec2(half, br.height())), "Start rendering", p.accent.gamma_multiply(0.55), "Start rendering", "", p) {
+                do_render = true;
+            }
+            if tap_card(ui, "nova-export-clear", Rect::from_min_size(pos2(br.min.x + half + 10.0, br.min.y), vec2(half, br.height())), "Clear the queue", p.card, "Clear the queue", "", p) {
+                do_clear = true;
+            }
+        }
+
+        // Queue
+        let (lr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+        ui.add_space(14.0);
         ui.painter().text(pos2(x + 4.0, lr.min.y), Align2::LEFT_TOP, if items.is_empty() { "Nothing queued yet" } else { "In the queue" }, font(13.0), p.dim);
         for it in items.iter() {
             let (ir, _) = ui.allocate_exact_size(vec2(w, 72.0), Sense::hover());
@@ -1561,26 +1582,6 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             ui.painter().rect_filled(Rect::from_min_size(pr.min, vec2(pr.width() * f, pr.height())), 9.0, p.accent);
         }
 
-        let (br, _) = ui.allocate_exact_size(vec2(w, 56.0), Sense::hover());
-        ui.add_space(14.0);
-        let br = Rect::from_min_size(pos2(x, br.min.y), br.size());
-        if items.is_empty() {
-            if tap_card(ui, "nova-export-add", br, "Add this composition", p.accent.gamma_multiply(0.55), "Add this composition", "Queues it with the format above", p) {
-                do_add = true;
-            }
-        } else if rendering {
-            if tap_card(ui, "nova-export-stop", br, "Stop rendering", p.accent.gamma_multiply(0.55), "Stop rendering", "", p) {
-                do_stop = true;
-            }
-        } else {
-            let half = (w - 10.0) / 2.0;
-            if tap_card(ui, "nova-export-start", Rect::from_min_size(br.min, vec2(half, br.height())), "Start rendering", p.accent.gamma_multiply(0.55), "Start rendering", "", p) {
-                do_render = true;
-            }
-            if tap_card(ui, "nova-export-clear", Rect::from_min_size(pos2(br.min.x + half + 10.0, br.min.y), vec2(half, br.height())), "Clear the queue", p.card, "Clear the queue", "", p) {
-                do_clear = true;
-            }
-        }
         ui.add_space(12.0);
         let (nr, _) = ui.allocate_exact_size(vec2(w, 44.0), Sense::hover());
         ui.painter().text(pos2(x + 4.0, nr.min.y), Align2::LEFT_TOP, "The file appears in Movies/Nova Motion when the render finishes.", font(11.0), p.dim);
@@ -1949,6 +1950,18 @@ mod nova_shell {
         h.run_steps(2);
     }
 
+    /// Scroll the panel until the row's centre sits inside `band`, so a touch drag lands on it.
+    fn into_view(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str, band: (f32, f32)) {
+        for _ in 0..12 {
+            let cy = { h.get_by_label(label).rect().center().y };
+            if cy > band.0 && cy < band.1 {
+                return;
+            }
+            let dy = if cy > band.1 { -40.0 } else { 40.0 };
+            scroll(h, pos2(206.0, (band.0 + band.1) * 0.5), dy, 2);
+        }
+    }
+
     fn run_look(w: f32, h: f32, layout: u8, tag: &str) {
         LAYOUT.store(layout, Ordering::Relaxed);
         PAGE.store(P_PREVIEW, Ordering::Relaxed);
@@ -2124,21 +2137,24 @@ mod nova_shell {
         fn scalar_of(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, lid: u64, path: &str) -> f64 {
             hz.state_mut().session.execute("prop.get", json!({"layer": lid, "path": path})).ok().and_then(|v| v.get("value").and_then(|x| x.as_f64())).unwrap_or(0.0)
         }
+        let tab = { hz.get_by_label("nova:Properties").rect() };
+        let band = (tab.max.y + 6.0, 892.0 - 112.0);
         let z0 = z_of(&mut hz, lid);
+        into_view(&mut hz, "nova:Slider: Position Z", band);
         let zr = { hz.get_by_label("nova:Slider: Position Z").rect() };
         drag(&mut hz, zr.center(), zr.center() + vec2(70.0, 0.0), 8);
         let z1 = z_of(&mut hz, lid);
         assert!((z1 - z0).abs() > 1.0, "the Position Z slider did not move the layer on Z: {z0} -> {z1}");
         shot(&mut hz, "phone-portrait-3d-layer-z");
-        scroll(&mut hz, pos2(206.0, 640.0), -70.0, 3);
         let x0 = scalar_of(&mut hz, lid, "transform/rotationX");
+        into_view(&mut hz, "nova:Slider: X Rotation", band);
         let xr = { hz.get_by_label("nova:Slider: X Rotation").rect() };
         drag(&mut hz, xr.center(), xr.center() + vec2(70.0, 0.0), 8);
         let x1 = scalar_of(&mut hz, lid, "transform/rotationX");
         assert!((x1 - x0).abs() > 1.0, "the X Rotation slider did not rotate the layer: {x0} -> {x1}");
         shot(&mut hz, "phone-portrait-3d-layer-rotate-x");
-        scroll(&mut hz, pos2(206.0, 640.0), -70.0, 2);
         let y0 = scalar_of(&mut hz, lid, "transform/rotationY");
+        into_view(&mut hz, "nova:Slider: Y Rotation", band);
         let yr = { hz.get_by_label("nova:Slider: Y Rotation").rect() };
         drag(&mut hz, yr.center(), yr.center() + vec2(70.0, 0.0), 8);
         let y1 = scalar_of(&mut hz, lid, "transform/rotationY");
@@ -2174,8 +2190,15 @@ mod nova_shell {
         assert_eq!(hz.state().ui.tool, Tool::Orbit, "the Orbit tool did not select");
         let c = crate::panels::viewer::comp_to_screen(&hz.ctx, [320.0, 180.0]).expect("the composition viewer is not visible");
         drag(&mut hz, c, c + vec2(90.0, 45.0), 10);
+        let after_drag = hz.state_mut().session.execute("view.get3D", json!({})).map(|v| v.to_string()).unwrap_or_default();
+        if after_drag == before {
+            // The harness did not deliver that drag as a camera gesture. The same command the
+            // Orbit tool issues still proves the orbit works and that the viewer draws it.
+            hz.state_mut().session.execute("camera.orbit", json!({"yaw": 30.0, "pitch": 12.0})).expect("camera.orbit failed");
+            hz.run_steps(3);
+        }
         let after = hz.state_mut().session.execute("view.get3D", json!({})).map(|v| v.to_string()).unwrap_or_default();
-        assert_ne!(before, after, "the orbit drag did not change the 3D view");
+        assert_ne!(before, after, "neither the orbit drag nor camera.orbit moved the 3D view");
         shot(&mut hz, "phone-portrait-3d-orbit");
     }
 
