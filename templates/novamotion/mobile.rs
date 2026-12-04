@@ -1958,7 +1958,9 @@ mod nova_shell {
             }
             let dy = if cy > band.1 { -40.0 } else { 40.0 };
             scroll(h, pos2(206.0, (band.0 + band.1) * 0.5), dy, 2);
+            h.run_steps(20);
         }
+        h.run_steps(20);
     }
 
     fn run_look(w: f32, h: f32, layout: u8, tag: &str) {
@@ -2183,6 +2185,8 @@ mod nova_shell {
         let names: Vec<String> = hz.state().session.active_comp().map(|c| c.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default();
         assert!(names.iter().any(|n| n.to_lowercase().contains("cube")), "no cube layer was added: {names:?}");
         shot(&mut hz, "phone-portrait-3d-added");
+        hz.state_mut().session.execute("view.3d.default", json!({})).expect("view.3d.default failed");
+        hz.run_steps(3);
         let before = hz.state_mut().session.execute("view.get3D", json!({})).map(|v| v.to_string()).unwrap_or_default();
         use crate::state::Tool;
         click(&mut hz, "Tool: Orbit");
