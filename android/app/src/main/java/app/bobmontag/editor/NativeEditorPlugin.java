@@ -180,6 +180,10 @@ public class NativeEditorPlugin extends Plugin {
         } catch (Exception ignored) {}
         if (segs.isEmpty()) segs.add(new double[]{startMs, endMs, speed});
         List<EditedMediaItem> items = new ArrayList<>();
+        org.json.JSONObject splitEarly = call.getObject("split");
+        final boolean splitOn = splitEarly != null && splitEarly.optString("path", "").length() > 0;
+        final boolean splitTb = splitOn && !"lr".equals(splitEarly.optString("layout", "tb"));
+        final float splitAspect = splitTb ? 720f / 640f : 640f / 720f;
         for (double[] sg : segs) {
           final float segSpeed = (float) sg[2];
           MediaItem.Builder mi = new MediaItem.Builder().setUri(Uri.fromFile(new File(input)));
@@ -203,6 +207,7 @@ public class NativeEditorPlugin extends Plugin {
             ap.add(sonic);
             vf.add(new SpeedChangeEffect(segSpeed));
           }
+          if (splitOn) vf.add(androidx.media3.effect.Presentation.createForAspectRatio(splitAspect, androidx.media3.effect.Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP));
           items.add(new EditedMediaItem.Builder(mi.build()).setRemoveAudio(mute).setEffects(new Effects(ap, vf)).build());
         }
         List<Effect> cvf = new ArrayList<>();
@@ -223,7 +228,33 @@ public class NativeEditorPlugin extends Plugin {
           cvf.add(new OverlayEffect(ImmutableList.of(new FrameOverlay(d, fps, frames))));
         }
         List<androidx.media3.transformer.EditedMediaItemSequence> seqs = new ArrayList<>();
-        seqs.add(new androidx.media3.transformer.EditedMediaItemSequence(items));
+        androidx.media3.effect.VideoCompositorSettings compSettings = null;
+        org.json.JSONObject split = call.getObject("split");
+        if (split != null && split.optString("path", "").length() > 0) {
+          final boolean tb = !"lr".equals(split.optString("layout", "tb"));
+          final int ow = tb ? 720 : 1280, oh = tb ? 1280 : 720;
+          final float halfAspect = splitAspect;
+          List<Effect> vb = new ArrayList<>();
+          vb.add(androidx.media3.effect.Presentation.createForAspectRatio(halfAspect, androidx.media3.effect.Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP));
+          EditedMediaItem itemB = new EditedMediaItem.Builder(new MediaItem.Builder().setUri(Uri.fromFile(new File(split.getString("path")))).build())
+              .setRemoveAudio(true).setEffects(new Effects(new ArrayList<AudioProcessor>(), vb)).build();
+          seqs.add(new androidx.media3.transformer.EditedMediaItemSequence(items));
+          seqs.add(new androidx.media3.transformer.EditedMediaItemSequence(ImmutableList.of(itemB), true));
+          compSettings = new androidx.media3.effect.VideoCompositorSettings() {
+            @Override public androidx.media3.common.util.Size getOutputSize(List<androidx.media3.common.util.Size> inputSizes) {
+              return new androidx.media3.common.util.Size(ow, oh);
+            }
+            @Override public androidx.media3.effect.OverlaySettings getOverlaySettings(int inputId, long presentationTimeUs) {
+              float pos = (inputId == 0) ? 0.5f : -0.5f;
+              androidx.media3.effect.OverlaySettings.Builder b = new androidx.media3.effect.OverlaySettings.Builder();
+              if (tb) b.setScale(1f, 0.5f).setBackgroundFrameAnchor(0f, pos);
+              else b.setScale(0.5f, 1f).setBackgroundFrameAnchor(-pos, 0f);
+              return b.build();
+            }
+          };
+        } else {
+          seqs.add(new androidx.media3.transformer.EditedMediaItemSequence(items));
+        }
         try {
           org.json.JSONArray snd = call.getArray("sounds");
           long totalMs = 0;
@@ -235,7 +266,9 @@ public class NativeEditorPlugin extends Plugin {
             seqs.add(new androidx.media3.transformer.EditedMediaItemSequence(ImmutableList.of(mi2)));
           }
         } catch (Exception e) { call.reject("sound mix failed: " + e.getMessage()); return; }
-        Composition composition = new Composition.Builder(seqs)
+        Composition.Builder cb = new Composition.Builder(seqs);
+        if (compSettings != null) cb.setVideoCompositorSettings(compSettings);
+        Composition composition = cb
             .setEffects(new Effects(new ArrayList<AudioProcessor>(), cvf)).build();
         File outDir = getContext().getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
         if (outDir == null) outDir = getContext().getFilesDir();

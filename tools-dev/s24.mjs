@@ -11,5 +11,5 @@ const open=async n=>{await p.click(`#tt button:nth-child(${tiles.indexOf(n)+1})`
 await open('قوالب جاهزة');await p.click('[data-t="rhythm"]');await p.waitForTimeout(300);
 console.log(await p.evaluate(()=>document.body.innerText.includes('اتطبق')));
 await p.screenshot({path:'/tmp/tpl.png'});await p.click('.sheet .x');
-await open('مونتاج تلقائي');await p.click('#ag');await p.waitForTimeout(300);console.log(await p.$eval('#ar',e=>e.textContent));
+await open('شاشة منقسمة');await p.waitForTimeout(200);await p.click('[data-l="lr"]');await p.screenshot({path:'/tmp/spl.png'});
 await b.close();
