@@ -429,7 +429,8 @@ fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look:
         tr = Rect::from_min_max(pos2(left.min.x, br.max.y), left.max);
     } else {
         let vh = (body.height() * 0.33).floor();
-        let th = (body.height() * 0.25).floor();
+        // The timeline only needs a few bars: give the rest of the height to the tool panel.
+        let th = (body.height() * 0.20).floor().clamp(130.0, 210.0);
         vr = Rect::from_min_size(body.min, vec2(body.width(), vh));
         br = Rect::from_min_size(pos2(body.min.x, vr.max.y), vec2(body.width(), bar_h));
         tr = Rect::from_min_size(pos2(body.min.x, br.max.y), vec2(body.width(), th));
