@@ -1873,6 +1873,26 @@ mod nova_shell {
         h.run_steps(3);
     }
 
+    /// Drag the pointer the way a finger does, through the same synthetic queue the control
+    /// channel uses: one pointer event per frame, so egui sees a real press, moves and release.
+    fn drag(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, from: egui::Pos2, to: egui::Pos2, steps: usize) {
+        let m = egui::Modifiers::NONE;
+        {
+            let app = h.state_mut();
+            app.synthetic.push(egui::Event::PointerMoved(from));
+            app.synthetic.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: m });
+            for i in 1..=steps {
+                let f = i as f32 / steps as f32;
+                app.synthetic.push(egui::Event::PointerMoved(from + (to - from) * f));
+            }
+            app.synthetic.push(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: m });
+        }
+        for _ in 0..(steps + 6) {
+            h.run_steps(1);
+            h.state_mut().mark_synthetic_applied();
+        }
+    }
+
     fn run_look(w: f32, h: f32, layout: u8, tag: &str) {
         LAYOUT.store(layout, Ordering::Relaxed);
         PAGE.store(P_PREVIEW, Ordering::Relaxed);
@@ -2009,6 +2029,39 @@ mod nova_shell {
         hz.state_mut().dialog = None;
         click(&mut hz, "Undo");
         click(&mut hz, "Redo");
+    }
+
+    /// 3D on a phone, through the real UI: the + sheet adds a cube, then the Orbit tool drags
+    /// the 3D view. The cube must exist and the view must actually change.
+    #[test]
+    fn nova_shell_3d_phone() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        FULL_TL.store(0, Ordering::Relaxed);
+        let mut hz = app(412.0, 892.0);
+        hz.state_mut().ui.start_screen = false;
+        hz.run_steps(4);
+        click(&mut hz, "+");
+        click(&mut hz, "3D object (cube, sphere, ...)");
+        assert!(hz.state().dialog.is_some(), "the 3D object dialog did not open");
+        shot(&mut hz, "phone-portrait-3d-dialog");
+        let ok = if hz.query_by_label("   OK   ").is_some() { "   OK   " } else { "OK" };
+        hz.get_by_label(ok).click();
+        hz.run_steps(4);
+        assert!(hz.state().dialog.is_none(), "the 3D object dialog stayed open after OK");
+        let names: Vec<String> = hz.state().session.active_comp().map(|c| c.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default();
+        assert!(names.iter().any(|n| n.to_lowercase().contains("cube")), "no cube layer was added: {names:?}");
+        shot(&mut hz, "phone-portrait-3d-added");
+        let before = hz.state_mut().session.execute("view.get3D", json!({})).map(|v| v.to_string()).unwrap_or_default();
+        use crate::state::Tool;
+        click(&mut hz, "Tool: Orbit");
+        assert_eq!(hz.state().ui.tool, Tool::Orbit, "the Orbit tool did not select");
+        let c = crate::panels::viewer::comp_to_screen(&hz.ctx, [320.0, 180.0]).expect("the composition viewer is not visible");
+        drag(&mut hz, c, c + vec2(90.0, 45.0), 10);
+        let after = hz.state_mut().session.execute("view.get3D", json!({})).map(|v| v.to_string()).unwrap_or_default();
+        assert_ne!(before, after, "the orbit drag did not change the 3D view");
+        shot(&mut hz, "phone-portrait-3d-orbit");
     }
 
     #[test]
