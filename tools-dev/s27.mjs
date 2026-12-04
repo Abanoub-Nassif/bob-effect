@@ -1,0 +1,14 @@
+import {chromium} from 'playwright';
+const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const p=await b.newPage({viewport:{width:360,height:820},deviceScaleFactor:2});
+await p.addInitScript(()=>{window.Capacitor={isNativePlatform:()=>true,convertFileSrc:x=>'/t.mp4',Plugins:{NativeEditor:{pickVideo:async()=>({path:'/d/t.mp4',name:'t.mp4'}),getAppInfo:async()=>({version:'1'}),addListener:async()=>({remove(){}})}}}});
+p.on('pageerror',e=>console.log('ERR',e.message));
+await p.route('**/t.mp4',r=>r.fulfill({path:'/tmp/clip.mp4',contentType:'video/mp4'}));
+await p.goto('http://localhost:5173/');await p.waitForTimeout(3300);
+await p.click('#fb');await p.waitForTimeout(1500);
+const tiles=await p.$$eval('#tt button',e=>e.map(x=>x.textContent.trim()));console.log(tiles.length);
+const open=async n=>{await p.click(`#tt button:nth-child(${tiles.indexOf(n)+1})`);await p.waitForTimeout(250)};
+const add=async(py,px)=>{await p.evaluate(([a,b])=>{for(const [id,v] of [['#py',a],['#px',b],['#ia',0],['#ib',5]]){const i=document.querySelector(id);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))}},[py,px]);await p.click('#ig');await p.waitForTimeout(200);console.log(await p.$$eval('#il label',e=>e.length),await p.$eval('.toast',e=>e.textContent).catch(()=>'-'));await p.click('.sheet .x')};
+await open('طالع من الكادر');await p.fill('#fa','0');await p.fill('#fb','5');await p.click('#fg');await p.waitForTimeout(300);await p.click('.sheet .x');
+await p.evaluate(()=>{const v=document.querySelector('video');v.currentTime=1.0;v.muted=true;v.play()});await p.waitForTimeout(900);
+await (await p.$('#bx')).screenshot({path:'/tmp/pop.png'});await b.close();

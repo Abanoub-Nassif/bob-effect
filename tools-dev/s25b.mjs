@@ -1,0 +1,14 @@
+import {chromium} from 'playwright';
+const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+const p=await b.newPage({viewport:{width:360,height:820},deviceScaleFactor:2});
+await p.addInitScript(()=>{window.Capacitor={isNativePlatform:()=>true,convertFileSrc:x=>'/t.mp4',Plugins:{NativeEditor:{pickVideo:async()=>({path:'/d/t.mp4',name:'t.mp4'}),getAppInfo:async()=>({version:'1'}),addListener:async()=>({remove(){}})}}}});
+p.on('console',m=>{if(m.type()==='error')console.log('CE',m.text())});p.on('pageerror',e=>console.log('ERR',e.message));
+await p.route('**/t.mp4',r=>r.fulfill({path:'/tmp/clip.mp4',contentType:'video/mp4'}));
+await p.goto('http://localhost:5173/');await p.waitForTimeout(3300);
+await p.click('#fb');await p.waitForTimeout(1500);
+const tiles=await p.$$eval('#tt button',e=>e.map(x=>x.textContent.trim()));console.log(tiles.length);
+const open=async n=>{await p.click(`#tt button:nth-child(${tiles.indexOf(n)+1})`);await p.waitForTimeout(250)};
+const add=async(py,px)=>{await p.evaluate(([a,b])=>{for(const [id,v] of [['#py',a],['#px',b],['#ia',0],['#ib',5]]){const i=document.querySelector(id);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))}},[py,px]);await p.click('#ig');await p.waitForTimeout(200);console.log(await p.$$eval('#il label',e=>e.length),await p.$eval('.toast',e=>e.textContent).catch(()=>'-'));await p.click('.sheet .x')};
+for(const ty of ['orbit','rings','cubes']){await open('مشاهد 3D');await p.click(`[data-ty="${ty}"]`);await add(40,50);await p.evaluate(()=>document.querySelector('video').currentTime=1.0);await p.waitForTimeout(500);console.log(ty,await p.evaluate(()=>{const c=document.querySelector('.ovc');const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;return n}));}console.log(await p.evaluate(()=>{const o=[];for(const type of ['orbit','cubes','rings']){const cv=document.createElement('canvas');cv.width=400;cv.height=700;const c=cv.getContext('2d');try{window.__D(c,400,700,1,[{type,t:'',a:0,b:5,x:.5,y:.4,size:.3,color:'#f7d28d'}])}catch(e){o.push(type+' '+e.message)}const d=c.getImageData(0,0,400,700).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;o.push(type+' '+n)}return o}));
+await p.evaluate(()=>document.querySelector('video').currentTime=1.0);await p.waitForTimeout(700);
+await (await p.$('#bx')).screenshot({path:'/tmp/scn3.png'});await b.close();
