@@ -294,15 +294,19 @@ fn edit_pages(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect) {
 
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
     let ctx = ui.ctx().clone();
+    let short = body.height() < 480.0;
     let w = (body.width() - 32.0).min(520.0);
     let x = body.center().x - w / 2.0;
-    let mut y = body.min.y + if phone { 28.0 } else { 56.0 };
-    ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Make motion graphics", font(if phone { 24.0 } else { 30.0 }), p.text);
-    y += if phone { 44.0 } else { 56.0 };
-    ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(14.0), p.dim);
-    y += 48.0;
+    let mut y = body.min.y + if short { 8.0 } else if phone { 28.0 } else { 56.0 };
+    if !short {
+        ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Make motion graphics", font(if phone { 24.0 } else { 30.0 }), p.text);
+        y += if phone { 44.0 } else { 56.0 };
+        ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(14.0), p.dim);
+        y += 48.0;
+    }
+    let (bh, gap) = if short { (40.0, 48.0) } else { (56.0, 68.0) };
     for (label, cmd, primary) in [("New project", "file.newProject", true), ("Open project", "file.open", false), ("New composition", "app.newComp", false)] {
-        let r = Rect::from_min_size(pos2(x, y), vec2(w, 56.0));
+        let r = Rect::from_min_size(pos2(x, y), vec2(w, bh));
         let resp = ui.interact(r, egui::Id::new(("home", cmd)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
         let fill = if primary { p.accent } else { p.card };
@@ -315,9 +319,9 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                 Ok(_) => app.ui.start_screen = false,
             }
         }
-        y += 68.0;
+        y += gap;
     }
-    y += 8.0;
+    y += if short { 0.0 } else { 8.0 };
     let r = Rect::from_min_size(pos2(x, y), vec2(w, 44.0));
     if tap(ui, "home-settings", Rect::from_min_size(r.min, vec2(w / 2.0, 44.0)), "Settings", false, p, 14.0) {
         PAGE.store(P_SETTINGS, Ordering::Relaxed);
