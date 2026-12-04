@@ -684,7 +684,7 @@ fn add_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, phone: 
         draw_icon(ui, *ic, pos2(rr.center().x, rr.min.y + 34.0), 28.0, if first { p.accent } else { p.text });
         ui.painter().text(pos2(rr.center().x, rr.max.y - 20.0), Align2::CENTER_CENTER, *title, font(14.0), p.text);
         if resp.clicked() {
-            picked = Some(cmd);
+            picked = Some(*cmd);
         }
     }
     if let Some(cmd) = picked {
