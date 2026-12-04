@@ -1683,6 +1683,11 @@ mod nova_shell {
         assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text tab did not open");
         shot(&mut hz, &format!("{tag}-edit-text"));
         click(&mut hz, "Properties");
+        click(&mut hz, "Full");
+        assert_eq!(FULL_TL.load(Ordering::Relaxed), 1, "Full timeline did not open");
+        shot(&mut hz, &format!("{tag}-timeline-full"));
+        click(&mut hz, "Simple");
+        assert_eq!(FULL_TL.load(Ordering::Relaxed), 0, "Simple did not close the full timeline");
         hz.state_mut().ui.status.clear();
         click(&mut hz, "Preview");
         assert_eq!(current_page(), P_PREVIEW, "page after Preview click");
