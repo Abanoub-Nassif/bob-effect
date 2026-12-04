@@ -362,9 +362,13 @@ fn choice(ui: &mut Ui, label: &str, opts: &[&str], cur: u8) -> Option<u8> {
 
 fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let ctx = ui.ctx().clone();
-    let w = (body.width() - 32.0).min(520.0);
-    let x = body.center().x - w / 2.0;
-    let mut y = body.min.y + 16.0;
+    let two = body.height() < 480.0;
+    let tw = (body.width() - 32.0).min(if two { 760.0 } else { 520.0 });
+    let w = if two { (tw - 12.0) / 2.0 } else { tw };
+    let x0 = body.center().x - tw / 2.0;
+    let y0 = body.min.y + if two { 8.0 } else { 16.0 };
+    let rh = if two { 44.0 } else { 52.0 };
+    let step = if two { 52.0 } else { 60.0 };
     let rows: [(&str, &str); 7] = [
         ("Save project", "file.save"),
         ("Open project", "file.open"),
@@ -374,8 +378,9 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("Updates", "@updates"),
         ("About", "@about"),
     ];
-    for (label, cmd) in rows {
-        let r = Rect::from_min_size(pos2(x, y), vec2(w, 52.0));
+    for (i, (label, cmd)) in rows.into_iter().enumerate() {
+        let (cx, cy) = if two { (x0 + (i % 2) as f32 * (w + 12.0), y0 + (i / 2) as f32 * step) } else { (x0, y0 + i as f32 * step) };
+        let r = Rect::from_min_size(pos2(cx, cy), vec2(w, rh));
         let resp = ui.interact(r, egui::Id::new(("more", cmd)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
         ui.painter().rect_filled(r, 12.0, if resp.hovered() { p.line } else { p.card });
@@ -397,7 +402,6 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
                 }
             }
         }
-        y += 60.0;
     }
 }
 
