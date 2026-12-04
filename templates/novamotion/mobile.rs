@@ -40,6 +40,16 @@ const P_UPDATES: u8 = 7;
 const P_ABOUT: u8 = 8;
 const P_EXPORT: u8 = 9;
 
+/// The Text panel's colour swatches: white, black, red, orange, green, blue.
+const TEXT_SWATCHES: [(&str, [u8; 3]); 6] = [
+    ("White", [255, 255, 255]),
+    ("Black", [18, 18, 20]),
+    ("Red", [232, 64, 64]),
+    ("Orange", [245, 158, 11]),
+    ("Green", [34, 197, 94]),
+    ("Blue", [59, 130, 246]),
+];
+
 /// The orientation the user chose in Settings (0 auto, 1 landscape, 2 portrait). The Android
 /// launcher reads it to lock the screen.
 pub fn orientation_choice() -> u8 {
@@ -711,7 +721,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let resp = ui.interact(r, egui::Id::new(("nova", "tl")), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y("Timeline")));
     if resp.hovered() {
-        let wheel = ctx.input(|i| i.raw_scroll_delta.y);
+        let wheel = ctx.input(|i| i.smooth_scroll_delta.y);
         if wheel != 0.0 {
             off = (off - wheel).clamp(0.0, max_off);
         }
@@ -856,13 +866,19 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         return;
     };
     let (cw, ch) = app.session.active_comp().map(|c| (c.width as f64, c.height as f64)).unwrap_or((1920.0, 1080.0));
+    // The 3D layer switch, the way After Effects has it: once a layer is 3D it gains a Z
+    // position and X/Y rotation, and this panel shows them.
+    let is_3d = app.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
     let pos = get_f(app, lid, "transform/position").unwrap_or_default();
     let scale = get_f(app, lid, "transform/scale").unwrap_or_default();
     let rot = get_f(app, lid, "transform/rotation").unwrap_or_default();
+    let rot_x = get_f(app, lid, "transform/rotationX").and_then(|v| v.first().copied()).unwrap_or(0.0);
+    let rot_y = get_f(app, lid, "transform/rotationY").and_then(|v| v.first().copied()).unwrap_or(0.0);
     let op = get_f(app, lid, "transform/opacity").unwrap_or_default();
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(14.0, 0.0))).id_salt("nova-props"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
     let mut edits: Vec<(&'static str, serde_json::Value)> = Vec::new();
+    let mut toggle_3d: Option<bool> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
         // Fixed ranges, so a drag does not chase the value it just wrote.
@@ -872,8 +888,29 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let frac = if hi > lo { ((v - lo) / (hi - lo)) as f32 } else { 0.0 };
             big_slider(ui, id, rect, name, &shown, frac, p).map(|f| (lo + (f as f64) * (hi - lo)).clamp(lo, hi))
         };
+        // The 3D switch first: everything below it depends on it.
+        {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
+            ui.add_space(6.0);
+            if state_row(ui, "n3d", rect, "3D layer", if is_3d { "On" } else { "Off" }, is_3d, p) {
+                toggle_3d = Some(!is_3d);
+            }
+        }
         if pos.len() >= 2 {
             let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
+            if is_3d
+                && let Some(nz) = row(ui, "pz", "Position Z", format!("{z:.0}"), z, -cw, cw)
+            {
+                edits.push(("transform/position", json!([x, y, nz])));
+            }
+            if is_3d {
+                if let Some(nx) = row(ui, "rx", "X Rotation", format!("{rot_x:.0}\u{b0}"), rot_x, -720.0, 720.0) {
+                    edits.push(("transform/rotationX", json!(nx)));
+                }
+                if let Some(ny) = row(ui, "ry", "Y Rotation", format!("{rot_y:.0}\u{b0}"), rot_y, -720.0, 720.0) {
+                    edits.push(("transform/rotationY", json!(ny)));
+                }
+            }
             if let Some(nx) = row(ui, "px", "Position X", format!("{x:.0}"), x, 0.0, cw) {
                 edits.push(("transform/position", json!([nx, y, z])));
             }
@@ -901,6 +938,11 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             edits.push(("transform/opacity", json!(no)));
         }
     });
+    if let Some(on) = toggle_3d
+        && let Err(e) = app.session.execute("layer.setSwitch", json!({"layers": [lid], "switch": "threeD", "value": on}))
+    {
+        app.ui.status = e.to_string();
+    }
     for (path, v) in edits {
         set_f(app, lid, path, v);
     }
@@ -1893,6 +1935,20 @@ mod nova_shell {
         }
     }
 
+    /// Flick-scroll with the wheel, the way a finger scrolls a panel.
+    fn scroll(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, at: egui::Pos2, dy: f32, times: usize) {
+        for _ in 0..times {
+            {
+                let app = h.state_mut();
+                app.synthetic.push(egui::Event::PointerMoved(at));
+                app.synthetic.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, dy), modifiers: egui::Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown });
+            }
+            h.run_steps(1);
+            h.state_mut().mark_synthetic_applied();
+        }
+        h.run_steps(2);
+    }
+
     fn run_look(w: f32, h: f32, layout: u8, tag: &str) {
         LAYOUT.store(layout, Ordering::Relaxed);
         PAGE.store(P_PREVIEW, Ordering::Relaxed);
@@ -2029,6 +2085,65 @@ mod nova_shell {
         hz.state_mut().dialog = None;
         click(&mut hz, "Undo");
         click(&mut hz, "Redo");
+    }
+
+    /// The 3D layer switch, as the user means it: a normal solid turned 3D, moved on Z and
+    /// rotated on X and Y, all by touch in the Properties panel, with the viewer showing it.
+    #[test]
+    fn nova_shell_3d_layer_phone() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        FULL_TL.store(0, Ordering::Relaxed);
+        EDIT_TAB.store(0, Ordering::Relaxed);
+        let mut hz = app(412.0, 892.0);
+        hz.state_mut().ui.start_screen = false;
+        hz.run_steps(4);
+        click(&mut hz, "Layers");
+        let first = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone())).expect("no layer to select");
+        click(&mut hz, &first);
+        assert!(!hz.state().session.state.selected_layers.is_empty(), "the layer card did not select");
+        let lid = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
+        click(&mut hz, "Edit");
+        click(&mut hz, "Properties");
+        shot(&mut hz, "phone-portrait-3d-layer-off");
+        assert!(hz.query_by_label("nova:3D layer: Off").is_some(), "the Properties panel has no 3D switch");
+        click(&mut hz, "3D layer: Off");
+        let is_3d = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
+        assert!(is_3d, "the 3D switch did not make the layer 3D");
+        hz.run_steps(2);
+        shot(&mut hz, "phone-portrait-3d-layer-on");
+        fn z_of(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, lid: u64) -> f64 {
+            hz.state_mut()
+                .session
+                .execute("prop.get", json!({"layer": lid, "path": "transform/position"}))
+                .ok()
+                .and_then(|v| v.get("value").and_then(|x| x.as_array()).and_then(|a| a.get(2)).and_then(|x| x.as_f64()))
+                .unwrap_or(0.0)
+        }
+        fn scalar_of(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, lid: u64, path: &str) -> f64 {
+            hz.state_mut().session.execute("prop.get", json!({"layer": lid, "path": path})).ok().and_then(|v| v.get("value").and_then(|x| x.as_f64())).unwrap_or(0.0)
+        }
+        let z0 = z_of(&mut hz, lid);
+        let zr = { hz.get_by_label("nova:Slider: Position Z").rect() };
+        drag(&mut hz, zr.center(), zr.center() + vec2(70.0, 0.0), 8);
+        let z1 = z_of(&mut hz, lid);
+        assert!((z1 - z0).abs() > 1.0, "the Position Z slider did not move the layer on Z: {z0} -> {z1}");
+        shot(&mut hz, "phone-portrait-3d-layer-z");
+        scroll(&mut hz, pos2(206.0, 640.0), -70.0, 3);
+        let x0 = scalar_of(&mut hz, lid, "transform/rotationX");
+        let xr = { hz.get_by_label("nova:Slider: X Rotation").rect() };
+        drag(&mut hz, xr.center(), xr.center() + vec2(70.0, 0.0), 8);
+        let x1 = scalar_of(&mut hz, lid, "transform/rotationX");
+        assert!((x1 - x0).abs() > 1.0, "the X Rotation slider did not rotate the layer: {x0} -> {x1}");
+        shot(&mut hz, "phone-portrait-3d-layer-rotate-x");
+        scroll(&mut hz, pos2(206.0, 640.0), -70.0, 2);
+        let y0 = scalar_of(&mut hz, lid, "transform/rotationY");
+        let yr = { hz.get_by_label("nova:Slider: Y Rotation").rect() };
+        drag(&mut hz, yr.center(), yr.center() + vec2(70.0, 0.0), 8);
+        let y1 = scalar_of(&mut hz, lid, "transform/rotationY");
+        assert!((y1 - y0).abs() > 1.0, "the Y Rotation slider did not rotate the layer: {y0} -> {y1}");
+        shot(&mut hz, "phone-portrait-3d-layer-rotated");
     }
 
     /// 3D on a phone, through the real UI: the + sheet adds a cube, then the Orbit tool drags
