@@ -457,48 +457,69 @@ const TOOL_SLOTS: [(&str, usize); 12] = [
     ("Pen", 9), ("Type", 10), ("Brush", 11), ("Eraser", 13), ("Roto", 14), ("Puppet", 15),
 ];
 
+fn pill_w(label: &str) -> f32 {
+    (18.0 + label.chars().count() as f32 * 7.5).max(48.0)
+}
+
+/// Greedy wrap: the pill indexes on each row, for the given width.
+fn wrap_rows(labels: &[String], avail: f32) -> Vec<Vec<usize>> {
+    let mut rows: Vec<Vec<usize>> = vec![vec![]];
+    let mut x = 0.0;
+    for (i, l) in labels.iter().enumerate() {
+        let w = pill_w(l);
+        if x > 0.0 && x + w > avail {
+            rows.push(vec![]);
+            x = 0.0;
+        }
+        rows.last_mut().unwrap().push(i);
+        x += w + 6.0;
+    }
+    rows
+}
+
 /// Touch tools row above the viewer (Selection, Hand, Zoom, camera, shapes, pen, text, ...), plus
-/// a second row with the variants of the chosen tool. Returns the rest of the body.
+/// a second block with the variants of the chosen tool. Pills wrap onto more lines on narrow
+/// screens. Returns the rest of the body.
 fn tools_row(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) -> Rect {
     use crate::state::Tool;
     let variants: Vec<Tool> = Tool::SLOTS.iter().find(|s| s.contains(&app.ui.tool)).filter(|s| s.len() > 1).map(|s| s.to_vec()).unwrap_or_default();
-    let h1 = 44.0;
-    let h2 = if variants.is_empty() { 0.0 } else { 40.0 };
-    let r1 = Rect::from_min_size(body.min, vec2(body.width(), h1));
-    let r2 = Rect::from_min_size(pos2(body.min.x, body.min.y + h1), vec2(body.width(), h2));
-    let mut pick: Option<(usize, Tool)> = None;
-    let mut row = |ui: &mut Ui, r: Rect, items: Vec<(String, String, bool, Option<(usize, Tool)>)>, id: &str| {
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 4.0))).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt(id));
-        child.set_clip_rect(r.intersect(ui.clip_rect()));
-        egui::ScrollArea::horizontal().id_salt(id).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            for (i, (label, shown, on, act)) in items.into_iter().enumerate() {
-                let w = 22.0 + shown.chars().count() as f32 * 8.0;
-                let (rect, _) = ui.allocate_exact_size(vec2(w.max(56.0), 34.0), Sense::hover());
-                let resp = ui.interact(rect, egui::Id::new(("nova-tool", id, i)), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&label)));
-                let fill = if on { p.accent } else if resp.is_pointer_button_down_on() { p.line } else { p.card };
-                ui.painter().rect_filled(rect, 17.0, fill);
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &shown, font(12.5), if on { Color32::WHITE } else { p.text });
-                if resp.clicked() {
-                    pick = act;
-                }
-            }
-        });
-    };
-    let main: Vec<_> = TOOL_SLOTS
+    let main: Vec<(String, String, bool, (usize, Tool))> = TOOL_SLOTS
         .iter()
         .map(|(n, si)| {
             let slot = Tool::SLOTS[*si];
             let cur = app.ui.slot_tools.get(*si).copied().unwrap_or(slot[0]);
-            (format!("Tool: {n}"), (*n).to_string(), slot.contains(&app.ui.tool), Some((*si, cur)))
+            (format!("Tool: {n}"), (*n).to_string(), slot.contains(&app.ui.tool), (*si, cur))
         })
         .collect();
-    row(ui, r1, main, "nova-tools");
-    if h2 > 0.0 {
-        let si = Tool::SLOTS.iter().position(|s| s.contains(&app.ui.tool)).unwrap_or(0);
-        let v: Vec<_> = variants.iter().map(|t| (format!("Variant: {}", t.label()), t.label().replace(" Tool", ""), *t == app.ui.tool, Some((si, *t)))).collect();
-        row(ui, r2, v, "nova-variants");
+    let si = Tool::SLOTS.iter().position(|s| s.contains(&app.ui.tool)).unwrap_or(0);
+    let vars: Vec<(String, String, bool, (usize, Tool))> =
+        variants.iter().map(|t| (format!("Variant: {}", t.label()), t.label().replace(" Tool", ""), *t == app.ui.tool, (si, *t))).collect();
+    let avail = body.width() - 20.0;
+    let mut pick: Option<(usize, Tool)> = None;
+    let mut y = body.min.y + 4.0;
+    for (id, items) in [("m", &main), ("v", &vars)] {
+        if items.is_empty() {
+            continue;
+        }
+        let labels: Vec<String> = items.iter().map(|i| i.1.clone()).collect();
+        for (ri, row) in wrap_rows(&labels, avail).iter().enumerate() {
+            let mut x = body.min.x + 10.0;
+            for &i in row {
+                let (label, shown, on, act) = &items[i];
+                let rect = Rect::from_min_size(pos2(x, y), vec2(pill_w(shown), 34.0));
+                let resp = ui.interact(rect, egui::Id::new(("nova-tool", id, ri, i)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+                let fill = if *on { p.accent } else if resp.is_pointer_button_down_on() { p.line } else { p.card };
+                ui.painter().rect_filled(rect, 17.0, fill);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, shown, font(12.5), if *on { Color32::WHITE } else { p.text });
+                if resp.clicked() {
+                    pick = Some(*act);
+                }
+                x += rect.width() + 6.0;
+            }
+            y += 40.0;
+        }
+        y += 2.0;
     }
     if let Some((si, t)) = pick {
         app.ui.tool = t;
@@ -506,7 +527,7 @@ fn tools_row(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) -> Rect
             *sv = t;
         }
     }
-    Rect::from_min_max(pos2(body.min.x, r2.max.y), body.max)
+    Rect::from_min_max(pos2(body.min.x, y + 2.0), body.max)
 }
 
 fn clock(secs: f64) -> String {
