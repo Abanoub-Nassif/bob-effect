@@ -354,7 +354,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
             P_SETTINGS => settings_page(app, ui, body, &p),
             P_UPDATES => updates_page(app, ui, body, &p),
             P_ABOUT => about_page(app, ui, body, &p),
-            P_MORE => more_page(app, ui, body, &p),
+            P_MORE => workspace(app, ui, body, page, look),
             _ => workspace(app, ui, body, page, look),
         }
     }
@@ -409,52 +409,170 @@ fn panel(app: &mut EffectcraftApp, ui: &mut Ui, kind: PanelKind, r: Rect) {
     app.panel_body(ui, kind, r);
 }
 
-fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, look: Look) {
+/// The editing screen, the same on every tab: the viewer on top, a play bar and the timeline
+/// under it, and the tool panel for the chosen tab below (or beside, in landscape).
+fn workspace(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, _look: Look) {
     let viewer = panels::viewers::active_panel(app);
-    let landscape = body.width() > body.height();
+    let p = pal(app);
     let gap = 4.0;
-    match (look, page) {
-        // Phone: the Preview page is the viewer with a short timeline under it.
-        (Look::Phone, P_PREVIEW) => {
-            if landscape {
-                let w = (body.width() * 0.6).floor();
-                panel(app, ui, viewer, Rect::from_min_max(body.min, pos2(body.min.x + w - gap, body.max.y)));
-                panel(app, ui, PanelKind::Timeline, Rect::from_min_max(pos2(body.min.x + w, body.min.y), body.max));
-            } else {
-                let h = (body.height() * 0.5).floor();
-                panel(app, ui, viewer, Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + h - gap)));
-                panel(app, ui, PanelKind::Timeline, Rect::from_min_max(pos2(body.min.x, body.min.y + h), body.max));
-            }
+    let bar_h = 48.0;
+    let landscape = body.width() > body.height() * 1.15;
+    let (vr, br, tr, tool);
+    if landscape {
+        let w = (body.width() * 0.58).floor();
+        let left = Rect::from_min_max(body.min, pos2(body.min.x + w - gap, body.max.y));
+        tool = Rect::from_min_max(pos2(body.min.x + w, body.min.y), body.max);
+        let vh = ((left.height() - bar_h) * 0.60).floor();
+        vr = Rect::from_min_size(left.min, vec2(left.width(), vh));
+        br = Rect::from_min_size(pos2(left.min.x, vr.max.y), vec2(left.width(), bar_h));
+        tr = Rect::from_min_max(pos2(left.min.x, br.max.y), left.max);
+    } else {
+        let vh = (body.height() * 0.33).floor();
+        let th = (body.height() * 0.25).floor();
+        vr = Rect::from_min_size(body.min, vec2(body.width(), vh));
+        br = Rect::from_min_size(pos2(body.min.x, vr.max.y), vec2(body.width(), bar_h));
+        tr = Rect::from_min_size(pos2(body.min.x, br.max.y), vec2(body.width(), th));
+        tool = Rect::from_min_max(pos2(body.min.x, tr.max.y + gap), body.max);
+    }
+    panel(app, ui, viewer, vr);
+    transport(app, ui, br, &p);
+    panel(app, ui, PanelKind::Timeline, tr);
+    match page {
+        P_LAYERS => layer_cards(app, ui, tool, &p),
+        P_EDIT => {
+            let (top, rest) = (Rect::from_min_size(tool.min, vec2(tool.width(), 44.0)), Rect::from_min_max(pos2(tool.min.x, tool.min.y + 44.0), tool.max));
+            edit_tabs(app, ui, top);
+            edit_body(app, ui, rest);
         }
-        (Look::Phone, P_LAYERS) => panel(app, ui, PanelKind::Timeline, body),
-        (Look::Phone, P_EFFECTS) => panel(app, ui, PanelKind::EffectsPresets, body),
-        (Look::Phone, P_MEDIA) => panel(app, ui, PanelKind::Project, body),
-        (Look::Phone, _) => edit_pages(app, ui, body),
-        // Tablet: the viewer stays visible; the chosen tool sits beside it (landscape) or below it (portrait).
-        (_, _) => {
-            let side = match page {
-                P_LAYERS => PanelKind::Timeline,
-                P_EFFECTS => PanelKind::EffectsPresets,
-                P_MEDIA => PanelKind::Project,
-                P_EDIT => PanelKind::Properties,
-                _ => PanelKind::Timeline,
-            };
-            let (a, b) = if landscape {
-                let w = (body.width() * 0.58).floor();
-                (Rect::from_min_max(body.min, pos2(body.min.x + w - gap, body.max.y)), Rect::from_min_max(pos2(body.min.x + w, body.min.y), body.max))
-            } else {
-                let h = (body.height() * 0.45).floor();
-                (Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + h - gap)), Rect::from_min_max(pos2(body.min.x, body.min.y + h), body.max))
-            };
-            panel(app, ui, viewer, a);
-            if page == P_EDIT {
-                let (top, rest) = (Rect::from_min_size(b.min, vec2(b.width(), 44.0)), Rect::from_min_max(pos2(b.min.x, b.min.y + 44.0), b.max));
-                edit_tabs(app, ui, top);
-                edit_body(app, ui, rest);
-            } else {
-                panel(app, ui, side, b);
+        P_EFFECTS => panel(app, ui, PanelKind::EffectsPresets, tool),
+        P_MEDIA => panel(app, ui, PanelKind::Project, tool),
+        P_MORE => more_page(app, ui, tool, &p),
+        _ => quick_actions(app, ui, tool, &p),
+    }
+}
+
+fn clock(secs: f64) -> String {
+    let s = secs.max(0.0);
+    format!("{}:{:02}.{:02}", (s / 60.0) as u32, (s % 60.0) as u32, ((s.fract()) * 100.0) as u32)
+}
+
+/// Play/pause button, current time and a draggable scrubber.
+fn transport(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let ctx = ui.ctx().clone();
+    let playing = app.playback.playing;
+    let (now_s, dur_s) = (app.session.time().seconds(), app.session.active_comp().map(|c| c.duration.seconds()).unwrap_or(0.0));
+    let bc = pos2(r.min.x + 16.0 + 18.0, r.center().y);
+    let br = Rect::from_center_size(bc, vec2(44.0, 44.0));
+    let label = if playing { "Pause" } else { "Play" };
+    let resp = ui.interact(br, egui::Id::new(("nova", "play")), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    ui.painter().circle_filled(bc, 18.0, if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.8) } else { p.accent });
+    if playing {
+        ui.painter().rect_filled(Rect::from_center_size(bc + vec2(-4.5, 0.0), vec2(4.0, 14.0)), 1.5, Color32::WHITE);
+        ui.painter().rect_filled(Rect::from_center_size(bc + vec2(4.5, 0.0), vec2(4.0, 14.0)), 1.5, Color32::WHITE);
+    } else {
+        ui.painter().add(egui::Shape::convex_polygon(vec![bc + vec2(-4.0, -8.0), bc + vec2(-4.0, 8.0), bc + vec2(8.0, 0.0)], Color32::WHITE, egui::Stroke::NONE));
+    }
+    if resp.clicked() {
+        run(app, &ctx, "playback.toggle");
+    }
+    let tx = br.max.x + 10.0;
+    ui.painter().text(pos2(tx, r.center().y), Align2::LEFT_CENTER, format!("{} / {}", clock(now_s), clock(dur_s)), font(12.5), p.dim);
+    let sx0 = tx + 112.0;
+    let sx1 = r.max.x - 18.0;
+    if sx1 - sx0 > 40.0 && dur_s > 0.0 {
+        let sr = Rect::from_min_max(pos2(sx0 - 8.0, r.center().y - 18.0), pos2(sx1 + 8.0, r.center().y + 18.0));
+        let sresp = ui.interact(sr, egui::Id::new(("nova", "scrub")), Sense::click_and_drag());
+        sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y("Time scrubber")));
+        if let Some(pos) = sresp.interact_pointer_pos()
+            && (sresp.dragged() || sresp.clicked())
+        {
+            let f = ((pos.x - sx0) / (sx1 - sx0)).clamp(0.0, 1.0) as f64;
+            if app.playback.playing {
+                run(app, &ctx, "playback.toggle");
             }
+            app.session.set_time(effectcraft_time::Tick::from_seconds_f64(f * dur_s));
         }
+        let f = (now_s / dur_s).clamp(0.0, 1.0) as f32;
+        let y = r.center().y;
+        ui.painter().rect_filled(Rect::from_min_max(pos2(sx0, y - 3.0), pos2(sx1, y + 3.0)), 3.0, p.line);
+        ui.painter().rect_filled(Rect::from_min_max(pos2(sx0, y - 3.0), pos2(sx0 + (sx1 - sx0) * f, y + 3.0)), 3.0, p.accent);
+        ui.painter().circle_filled(pos2(sx0 + (sx1 - sx0) * f, y), 9.0, Color32::WHITE);
+    }
+}
+
+fn pill(ui: &mut Ui, id: &str, r: Rect, label: &str, p: &Pal) -> bool {
+    let resp = ui.interact(r, egui::Id::new(("nova-pill", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    ui.painter().rect_filled(r, r.height() / 2.0, if resp.is_pointer_button_down_on() { p.line } else { p.card });
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(13.0), p.text);
+    resp.clicked()
+}
+
+/// Preview tab: edit the selected layer and add things.
+fn quick_actions(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let ctx = ui.ctx().clone();
+    let w = r.width() - 28.0;
+    let x = r.min.x + 14.0;
+    let mut y = r.min.y + 10.0;
+    let pw = (w - 16.0) / 3.0;
+    for (i, (label, cmd)) in [("Split", "edit.splitLayer"), ("Duplicate", "edit.duplicate"), ("Delete", "edit.clear")].iter().enumerate() {
+        if pill(ui, cmd, Rect::from_min_size(pos2(x + i as f32 * (pw + 8.0), y), vec2(pw, 40.0)), label, p) {
+            run(app, &ctx, cmd);
+        }
+    }
+    y += 54.0;
+    ui.painter().text(pos2(x + 4.0, y), Align2::LEFT_TOP, "QUICK ADD", font(11.0), p.dim);
+    y += 20.0;
+    let two = r.height() < 200.0 || r.width() > 560.0;
+    let cw = if two { (w - 10.0) / 2.0 } else { w };
+    let r1 = Rect::from_min_size(pos2(x, y), vec2(cw, 56.0));
+    if card_row(ui, "qa-3d", r1, "Add 3D object", "Add 3D object", "", Ic::Cube, false, p)
+        && let Err(e) = panels::primitive_dialog::open(app)
+    {
+        app.ui.status = e;
+    }
+    let r2 = if two { Rect::from_min_size(pos2(x + cw + 10.0, y), vec2(cw, 56.0)) } else { Rect::from_min_size(pos2(x, y + 64.0), vec2(cw, 56.0)) };
+    if card_row(ui, "qa-text", r2, "Add text", "Add text", "", Ic::Text, false, p) {
+        run(app, &ctx, "layer.newText");
+    }
+}
+
+/// Layers tab: one touch card per layer; tap to select.
+fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let rows: Vec<(effectcraft_engine::project::LayerId, String, f64, f64)> = app
+        .session
+        .active_comp()
+        .map(|c| c.layers.iter().map(|l| (l.id, l.name.clone(), l.in_point.seconds(), l.out_point.seconds())).collect())
+        .unwrap_or_default();
+    let selected = app.session.state.selected_layers.clone();
+    let mut pick = None;
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(14.0, 6.0))).id_salt("nova-layer-cards"));
+    child.set_clip_rect(r.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        if rows.is_empty() {
+            ui.add_space(20.0);
+            ui.label("No layers yet. Tap + to add one.");
+        }
+        for (i, (id, name, a, b)) in rows.iter().enumerate() {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::hover());
+            let on = selected.contains(id);
+            let resp = ui.interact(rect, egui::Id::new(("nova-layer", i)), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(name)));
+            ui.painter().rect_filled(rect, 14.0, if on { p.accent.gamma_multiply(0.25) } else { p.card });
+            let hues = [Color32::from_rgb(75, 127, 224), Color32::from_rgb(255, 130, 100), Color32::from_rgb(138, 92, 255), Color32::from_rgb(63, 212, 160)];
+            let th = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(48.0, 38.0));
+            ui.painter().rect_filled(th, 9.0, hues[i % hues.len()]);
+            ui.painter().text(pos2(th.max.x + 12.0, rect.center().y - 8.0), Align2::LEFT_CENTER, name, font(14.5), p.text);
+            ui.painter().text(pos2(th.max.x + 12.0, rect.center().y + 11.0), Align2::LEFT_CENTER, format!("{} - {}", clock(*a), clock(*b)), font(11.5), p.dim);
+            if resp.clicked() {
+                pick = Some(*id);
+            }
+            ui.add_space(6.0);
+        }
+    });
+    if let Some(id) = pick {
+        app.session.state.selected_layers = vec![id];
     }
 }
 
@@ -478,13 +596,6 @@ fn edit_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
         _ => PanelKind::Properties,
     };
     panel(app, ui, kind, r);
-}
-
-fn edit_pages(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect) {
-    let top = Rect::from_min_size(body.min, vec2(body.width(), 44.0));
-    let rest = Rect::from_min_max(pos2(body.min.x, body.min.y + 44.0), body.max);
-    edit_tabs(app, ui, top);
-    edit_body(app, ui, rest);
 }
 
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
@@ -776,6 +887,28 @@ mod nova_shell {
             assert_eq!(current_page(), page, "{label}");
             shot(&mut hz, &format!("{tag}-{}", label.to_lowercase()));
         }
+        click(&mut hz, "Preview");
+        click(&mut hz, "Add text");
+        hz.state_mut().dialog = None;
+        hz.run_steps(2);
+        let first = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone())).expect("text layer was not added");
+        hz.state_mut().session.state.selected_layers.clear();
+        click(&mut hz, "Layers");
+        click(&mut hz, &first);
+        assert!(!hz.state().session.state.selected_layers.is_empty(), "layer card did not select");
+        shot(&mut hz, &format!("{tag}-layers-selected"));
+        click(&mut hz, "Preview");
+        let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
+        click(&mut hz, "Duplicate");
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0 + 1), "duplicate did not add a layer");
+        click(&mut hz, "Delete");
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "delete did not remove a layer");
+        click(&mut hz, "Play");
+        hz.run_steps(4);
+        assert!(hz.state().playback.playing, "play did not start");
+        shot(&mut hz, &format!("{tag}-playing"));
+        click(&mut hz, "Pause");
+        assert!(!hz.state().playback.playing, "pause did not stop");
         for (label, page, name) in [("Settings", P_SETTINGS, "settings"), ("Updates", P_UPDATES, "updates2"), ("About", P_ABOUT, "about")] {
             click(&mut hz, "More");
             click(&mut hz, label);
