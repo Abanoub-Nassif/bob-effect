@@ -2158,6 +2158,19 @@ fn add_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, phone: 
             if let Err(e) = app.session.execute("layer.newShape", json!({"kind": "rectangle"})) {
                 app.ui.status = e.to_string();
             }
+        } else if cmd == "layer.newCamera" || cmd == "layer.newLight" {
+            // One tap adds the camera or light with sensible defaults. Running the menu command
+            // instead would open its settings dialog first, which is the right thing from a menu
+            // and the wrong thing from a quick-add sheet on a phone. Everything stays editable in
+            // Properties afterwards.
+            let params = if cmd == "layer.newCamera" {
+                json!({"preset": "50mm", "dof": false})
+            } else {
+                json!({"kind": "Point"})
+            };
+            if let Err(e) = app.session.execute(cmd, params) {
+                app.ui.status = e.to_string();
+            }
         } else {
             run(app, &ctx, cmd);
         }
