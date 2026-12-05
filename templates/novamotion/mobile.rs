@@ -1451,8 +1451,14 @@ fn fx_controls(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
 /// The slider range of one effect parameter: fixed while a drag is in progress, so the knob
 /// keeps the scale it started with instead of chasing the value it just wrote.
 fn fx_range(ctx: &egui::Context, q: &FxP, n: f64) -> (f64, f64) {
+    // The range is frozen for the whole drag, so the knob cannot chase a range that moves with
+    // the value. It is only frozen while the finger is down: afterwards the range is derived
+    // again from the current value, so a later drag can still reach further than the first one.
     let key = egui::Id::new(("nova-fx-range", q.uid));
-    if let Some(r) = ctx.data(|d| d.get_temp::<(f64, f64)>(key)) {
+    let down = ctx.input(|i| i.pointer.any_down());
+    if down
+        && let Some(r) = ctx.data(|d| d.get_temp::<(f64, f64)>(key))
+    {
         return r;
     }
     let r = match q.kind {
@@ -1460,7 +1466,7 @@ fn fx_range(ctx: &egui::Context, q: &FxP, n: f64) -> (f64, f64) {
         3 => (-180.0, 180.0),
         _ => (n.min(0.0) - n.abs(), (n.abs() * 2.0).max(1.0)),
     };
-    if ctx.input(|i| i.pointer.any_down()) {
+    if down {
         ctx.data_mut(|d| d.insert_temp(key, r));
     }
     r
@@ -1468,7 +1474,10 @@ fn fx_range(ctx: &egui::Context, q: &FxP, n: f64) -> (f64, f64) {
 
 fn fx_point_range(ctx: &egui::Context, uid: u64, i: usize, n: f64, cw: f64, ch: f64) -> (f64, f64) {
     let key = egui::Id::new(("nova-fx-range", uid, i));
-    if let Some(r) = ctx.data(|d| d.get_temp::<(f64, f64)>(key)) {
+    let down = ctx.input(|i| i.pointer.any_down());
+    if down
+        && let Some(r) = ctx.data(|d| d.get_temp::<(f64, f64)>(key))
+    {
         return r;
     }
     let r = match i {
@@ -1476,7 +1485,7 @@ fn fx_point_range(ctx: &egui::Context, uid: u64, i: usize, n: f64, cw: f64, ch: 
         1 => (0.0f64.min(n), ch.max(n)),
         _ => (-1000.0f64.min(n), 1000.0f64.max(n)),
     };
-    if ctx.input(|i| i.pointer.any_down()) {
+    if down {
         ctx.data_mut(|d| d.insert_temp(key, r));
     }
     r
@@ -2433,8 +2442,13 @@ mod nova_shell {
         assert_eq!(current_page(), P_COMMANDS, "the All commands row did not open the list");
         shot(&mut hz, "phone-commands");
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
+        // The field must have keyboard focus before text goes into it, otherwise the keystrokes
+        // are dropped and the list stays unfiltered (the target row is then far below the fold).
+        hz.get_by_label("nova:Search all commands").click();
+        hz.run_steps(2);
         hz.get_by_label("nova:Search all commands").type_text("solid");
         hz.run_steps(4);
+        assert!(hz.query_by_label_contains("Layer > New Solid").is_some(), "typing in the search field did not filter the list down to the New Solid command");
         shot(&mut hz, "phone-commands-search");
         hz.get_by_label_contains("Layer > New Solid").click();
         hz.run_steps(4);
