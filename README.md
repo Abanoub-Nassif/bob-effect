@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.png" width="120" alt="Bob Effect">
+<img src="https://github.com/user-attachments/assets/56077120-3a2f-421a-bd64-ebc6a77d2665" width="120" alt="Bob Effect">
 
 # Bob Effect
 
@@ -34,18 +34,18 @@ From the current build. It has not been run on a real phone yet.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home.png" width="220"><br><sub>Home: projects and templates</sub></td>
-    <td align="center"><img src="docs/screenshots/editor-layers.png" width="220"><br><sub>Editor: layers and timeline</sub></td>
-    <td align="center"><img src="docs/screenshots/layer-3d.png" width="220"><br><sub>A 3D layer, rotated</sub></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/edd16e9a-5e74-4e81-a635-f14ccdcebe94" width="220"><br><sub>Home: projects and templates</sub></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/89563b5c-c4d0-433a-af86-6b7a49ea8b3d" width="220"><br><sub>Editor: layers and timeline</sub></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/07ce9f44-14fe-44c2-9ed6-550817b70f30" width="220"><br><sub>A 3D layer, rotated</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/export.png" width="220"><br><sub>Export queue</sub></td>
-    <td align="center"><img src="docs/screenshots/about.png" width="220"><br><sub>About</sub></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/6b90416e-bad7-4a5f-a687-0a4954efb7c7" width="220"><br><sub>Export queue</sub></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/2fdebea5-f291-493a-bc6f-0d1eb595a640" width="220"><br><sub>About</sub></td>
     <td></td>
   </tr>
 </table>
 
-<img src="docs/screenshots/tablet.png" width="720" alt="The same home screen on a tablet in landscape">
+<img src="https://github.com/user-attachments/assets/93a68552-31ae-42a5-9e0b-2a0da4beea49" width="720" alt="The same home screen on a tablet in landscape">
 
 ## Install
 
