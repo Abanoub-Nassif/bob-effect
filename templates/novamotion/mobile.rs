@@ -379,12 +379,15 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     }
     ui.painter().line_segment([pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)], egui::Stroke::new(1.0, p.line));
 
-    let nav_h = if phone { 64.0 } else { 0.0 };
-    let rail_w = if phone { 0.0 } else { 92.0 };
+    let page = PAGE.load(Ordering::Relaxed);
+    // On the home screen there is nothing to navigate to yet, so the bar goes away and the home
+    // fills the screen; it comes back with the first project.
+    let at_home = app.ui.start_screen && page < P_SETTINGS;
+    let nav_h = if phone && !at_home { 64.0 } else { 0.0 };
+    let rail_w = if !phone && !at_home { 92.0 } else { 0.0 };
     let body = Rect::from_min_max(pos2(full.min.x + rail_w, bar.max.y), pos2(full.max.x, full.max.y - nav_h));
 
-    let page = PAGE.load(Ordering::Relaxed);
-    if app.ui.start_screen && page < P_SETTINGS {
+    if at_home {
         home(app, ui, body, &p, phone);
     } else {
         match page {
@@ -407,7 +410,9 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
         ("Media", P_MEDIA, Ic::Media),
         ("More", P_MORE, Ic::More),
     ];
-    if phone {
+    if at_home {
+        // No bar on the home screen.
+    } else if phone {
         let nav = Rect::from_min_max(pos2(full.min.x, full.max.y - nav_h), full.max);
         ui.painter().rect_filled(nav, 0.0, p.bar);
         ui.painter().line_segment([nav.min, pos2(nav.max.x, nav.min.y)], egui::Stroke::new(1.0, p.line));
@@ -1768,7 +1773,10 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
     let mut go_page: Option<u8> = None;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-home"));
     child.set_clip_rect(area.intersect(ui.clip_rect()));
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut child, |ui| {
         let w = ui.available_width();
         // The mark, the promise, nothing else.
         let (hr, _) = ui.allocate_exact_size(vec2(w, 134.0), Sense::hover());
