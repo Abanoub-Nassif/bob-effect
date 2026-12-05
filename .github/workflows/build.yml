@@ -111,10 +111,11 @@ jobs:
           mapfile -t apks < <(ls output/*.apk 2>/dev/null || true)
           [ "${#apks[@]}" = "1" ] || { echo "expected exactly one APK in output/, found ${#apks[@]}"; ls -la output; exit 1; }
           apk="${apks[0]}"
-          ver="$(basename "$apk" | grep -Eo '[0-9]+\.[0-9]+\.[0-9][A-Za-z0-9.+-]*' | head -n1)"
+          ver="$(basename "$apk" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]' | head -n1)"
           [ -n "$ver" ] || { echo "could not read the version from $(basename "$apk")"; exit 1; }
           out="output/BobEffect-$ver.apk"
           "$apksigner_bin" sign --ks "$ks" --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEYSTORE_PASSWORD" \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
             --ks-key-alias novamotion --out "$out" "$apk"
           rm -f "$apk"
           "$apksigner_bin" verify --print-certs "$out" | tee /tmp/certs.txt
