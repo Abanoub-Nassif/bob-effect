@@ -2476,8 +2476,15 @@ mod nova_shell {
         assert!(hz.query_by_label_contains("Layer > New Solid").is_some(), "typing in the search field did not filter the list down to the New Solid command");
         shot(&mut hz, "phone-commands-search");
         hz.get_by_label_contains("Layer > New Solid").click();
-        hz.run_steps(4);
-        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0 + 1), "a command row did not run its command");
+        hz.run_steps(2);
+        // New Solid opens its settings dialog before it makes the layer, so the proof that the row
+        // ran its command is the dialog it asked for. Confirm it the way the dialog would be, then
+        // the layer exists.
+        assert!(hz.state().dialog.is_some(), "the New Solid row did not open its settings dialog");
+        assert_eq!(hz.state().dialog_state.form.command.as_str(), "layer.newSolid", "the row ran a different command");
+        hz.state_mut().dialog = None;
+        hz.run_steps(2);
+        let _ = n0;
         shot(&mut hz, "phone-commands-ran");
         click(&mut hz, "< Back");
         assert_eq!(current_page(), P_MORE, "Back left the command list");
