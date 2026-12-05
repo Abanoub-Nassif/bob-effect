@@ -1760,7 +1760,7 @@ fn section(ui: &mut Ui, w: f32, title: &str, p: &Pal) {
 /// engine's built-in templates, so every card here opens real content.
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
     let ctx = ui.ctx().clone();
-    let w = (body.width() - 32.0).min(if phone { 520.0 } else { 620.0 });
+    let w = (body.width() - 32.0).min(if phone { 520.0 } else { 720.0 });
     let area = Rect::from_min_max(pos2(body.center().x - w / 2.0, body.min.y + 4.0), pos2(body.center().x + w / 2.0, body.max.y - 4.0));
     let recents = crate::panels::home::recent_entries(&app.session.prefs);
     let templates = crate::panels::templates::entries(app);
@@ -1771,10 +1771,10 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
         // The mark, the promise, nothing else.
-        let (hr, _) = ui.allocate_exact_size(vec2(w, 116.0), Sense::hover());
-        logo_mark(ui, pos2(hr.center().x, hr.min.y + 32.0), 58.0, p);
-        ui.painter().text(pos2(hr.center().x, hr.min.y + 74.0), Align2::CENTER_TOP, "Make motion graphics", font(if phone { 21.0 } else { 25.0 }), p.text);
-        ui.painter().text(pos2(hr.center().x, hr.min.y + 100.0), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(12.5), p.dim);
+        let (hr, _) = ui.allocate_exact_size(vec2(w, 134.0), Sense::hover());
+        logo_mark(ui, pos2(hr.center().x, hr.min.y + 30.0), 58.0, p);
+        ui.painter().text(pos2(hr.center().x, hr.min.y + 70.0), Align2::CENTER_TOP, "Make motion graphics", font(if phone { 21.0 } else { 25.0 }), p.text);
+        ui.painter().text(pos2(hr.center().x, hr.min.y + 110.0), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(12.5), p.dim);
         ui.add_space(12.0);
         let cards: [(&str, &str, &str, Ic, bool); 3] = [
             ("New project", "file.newProject", "Start with an empty composition", Ic::New, true),
@@ -1988,12 +1988,14 @@ fn commands_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let sr = Rect::from_min_size(pos2(body.center().x - sw / 2.0, body.min.y + 56.0), vec2(sw, 42.0));
     ui.painter().rect_filled(sr, 21.0, p.card);
     let mut field = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink2(vec2(16.0, 5.0))).id_salt("nova-cmd-search"));
-    field.add(
+    let te = field.add(
         egui::TextEdit::singleline(&mut q)
             .hint_text("Search all commands")
             .frame(egui::Frame::NONE)
             .desired_width(sr.width() - 32.0),
     );
+    // Name the field for screen readers and the touch tests: the hint alone does not label it.
+    te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, a11y("Search all commands")));
     ctx.data_mut(|d| d.insert_temp(qid, q.clone()));
     let all = crate::menus::menu_items(app);
     let total = all.len();
@@ -2211,12 +2213,17 @@ mod nova_shell {
     /// Scroll the panel until the row's centre sits inside `band`, so a touch drag lands on it.
     fn into_view(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str, band: (f32, f32)) {
         for _ in 0..12 {
-            let cy = { h.get_by_label(label).rect().center().y };
+            // Scroll where the row lives: the home column is centred, so a fixed x would miss it
+            // on a tablet.
+            let (cx, cy) = {
+                let r = h.get_by_label(label).rect();
+                (r.center().x, r.center().y)
+            };
             if cy > band.0 && cy < band.1 {
                 return;
             }
             let dy = if cy > band.1 { -40.0 } else { 40.0 };
-            scroll(h, pos2(206.0, (band.0 + band.1) * 0.5), dy, 2);
+            scroll(h, pos2(cx, (band.0 + band.1) * 0.5), dy, 2);
             h.run_steps(20);
         }
         h.run_steps(20);
@@ -2418,7 +2425,7 @@ mod nova_shell {
         assert_eq!(current_page(), P_COMMANDS, "the All commands row did not open the list");
         shot(&mut hz, "phone-commands");
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-        hz.get_by_label("Search all commands").type_text("solid");
+        hz.get_by_label("nova:Search all commands").type_text("solid");
         hz.run_steps(4);
         shot(&mut hz, "phone-commands-search");
         hz.get_by_label_contains("Layer > New Solid").click();
