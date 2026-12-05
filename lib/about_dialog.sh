@@ -18,17 +18,17 @@ app = sys.argv[2]
 title = sys.argv[3]
 
 DISCLAIMER_P1 = (
-    "Nova Motion is an unofficial phone and tablet app built on the open source "
+    "Bob Effect is an unofficial phone and tablet app built on the open source "
     "EffectCraft (MIT or Apache-2.0). It is not made by, affiliated with or endorsed "
     "by EffectCraft or Storytold. The Android shell is based on MostafaXS1/artcraft-android (MIT)."
 )
 DISCLAIMER_P2 = (
-    "Please send bugs about this app to the Nova Motion GitHub page. "
+    "Please send bugs about this app to the Bob Effect GitHub page. "
     "Do NOT ask for help in the official EffectCraft channels, "
     "they do not maintain this app."
 )
 DISCLAIMER_URL = "https://github.com/Abanoub-Nassif/nova-motion"
-DISCLAIMER_LINK_TEXT = "Nova Motion: github.com/Abanoub-Nassif/nova-motion"
+DISCLAIMER_LINK_TEXT = "Bob Effect: github.com/Abanoub-Nassif/nova-motion"
 
 MARKER = "You are using an unofficial android port of"
 MARKER_P2 = "Do NOT ask for help in the official EffectCraft channels"

@@ -116,7 +116,7 @@ public final class UpdateCheck {
         HttpURLConnection connection = (HttpURLConnection) new URL(API_URL).openConnection();
         try {
             connection.setRequestProperty("Accept", "application/vnd.github+json");
-            connection.setRequestProperty("User-Agent", "NovaMotion-Android");
+            connection.setRequestProperty("User-Agent", "BobEffect-Android");
             connection.setConnectTimeout(8000);
             connection.setReadTimeout(8000);
             if (connection.getResponseCode() != 200) {
@@ -183,7 +183,7 @@ public final class UpdateCheck {
     private static void showDialog(Activity activity, String version) {
         try {
             new AlertDialog.Builder(activity)
-                    .setTitle("Nova Motion update available")
+                    .setTitle("Bob Effect update available")
                     .setMessage("Version " + version + " is available. Download it to update this app.")
                     .setPositiveButton("Download", new android.content.DialogInterface.OnClickListener() {
                         @Override

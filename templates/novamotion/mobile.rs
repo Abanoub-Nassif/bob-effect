@@ -1,5 +1,5 @@
-//! Nova Motion: a touch-first shell (phone and tablet looks) over the EffectCraft panels.
-//! Added by the Nova Motion builder; the engine and the panel bodies are unchanged.
+//! Bob Effect: a touch-first shell (phone and tablet looks) over the EffectCraft panels.
+//! Added by the Bob Effect builder; the engine and the panel bodies are unchanged.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -18,7 +18,7 @@ static SHEET: AtomicU8 = AtomicU8::new(0);
 static EDIT_TAB: AtomicU8 = AtomicU8::new(0);
 static FULL_TL: AtomicU8 = AtomicU8::new(0);
 
-pub const APP_NAME: &str = "Nova Motion";
+pub const APP_NAME: &str = "Bob Effect";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES_URL: &str = "https://github.com/Abanoub-Nassif/nova-motion/releases";
 
@@ -280,7 +280,7 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
     }
 }
 
-/// The Nova Motion mark: an accent rounded square with a white N.
+/// The Bob Effect mark: an accent rounded square with a white N.
 fn logo_mark(ui: &Ui, c: egui::Pos2, size: f32, p: &Pal) {
     let r = Rect::from_center_size(c, vec2(size, size));
     ui.painter().rect_filled(r, size * 0.28, p.accent);
@@ -1592,7 +1592,7 @@ fn text_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
 
 /// Where exports go on the phone: the shared Movies folder, so a file manager and the gallery
 /// find it. The app asks for "All files access" on first launch (see the SAF bridge).
-const EXPORT_DIR: &str = "/storage/emulated/0/Movies/Nova Motion";
+const EXPORT_DIR: &str = "/storage/emulated/0/Movies/Bob Effect";
 
 fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let ctx = ui.ctx().clone();
@@ -1617,7 +1617,7 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         let hr = Rect::from_min_size(pos2(x, hr.min.y), hr.size());
         ui.painter().rect_filled(hr, 16.0, p.card);
         ui.painter().text(pos2(hr.min.x + 16.0, hr.min.y + 14.0), Align2::LEFT_TOP, format!("Export {comp_name}"), font(17.0), p.text);
-        ui.painter().text(pos2(hr.min.x + 16.0, hr.min.y + 40.0), Align2::LEFT_TOP, "Saves to Movies/Nova Motion", font(12.0), p.dim);
+        ui.painter().text(pos2(hr.min.x + 16.0, hr.min.y + 40.0), Align2::LEFT_TOP, "Saves to Movies/Bob Effect", font(12.0), p.dim);
 
         // Format
         let (fr, _) = ui.allocate_exact_size(vec2(w, 46.0), Sense::hover());
@@ -1686,7 +1686,7 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
 
         ui.add_space(12.0);
         let (nr, _) = ui.allocate_exact_size(vec2(w, 44.0), Sense::hover());
-        ui.painter().text(pos2(x + 4.0, nr.min.y), Align2::LEFT_TOP, "The file appears in Movies/Nova Motion when the render finishes.", font(11.0), p.dim);
+        ui.painter().text(pos2(x + 4.0, nr.min.y), Align2::LEFT_TOP, "The file appears in Movies/Bob Effect when the render finishes.", font(11.0), p.dim);
         ui.add_space(20.0);
     });
     if do_add {
@@ -1974,7 +1974,7 @@ fn about_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ui.add_space(8.0);
         ui.label("A phone and tablet motion graphics app built on EffectCraft.");
         ui.add_space(8.0);
-        ui.label("EffectCraft is open source (MIT or Apache-2.0). Nova Motion is an unofficial adaptation and is not made or endorsed by the EffectCraft or ArtCraft authors. The Android shell is based on MostafaXS1/artcraft-android (MIT).");
+        ui.label("EffectCraft is open source (MIT or Apache-2.0). Bob Effect is an unofficial adaptation and is not made or endorsed by the EffectCraft or ArtCraft authors. The Android shell is based on MostafaXS1/artcraft-android (MIT).");
         ui.add_space(8.0);
         ui.label("Privacy: on launch the app contacts GitHub once to ask whether a newer release exists, so it can tell you about an update. That request carries no account, no file and no usage data, and the app has no analytics and no ads. Everything you make stays on the device unless you export it.");
     });

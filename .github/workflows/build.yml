@@ -68,7 +68,7 @@ jobs:
         run: |
           mkdir -p keys
           if [ "$MODE" = "debug" ]; then S=build-debug.sh; else S=build.sh; fi
-          bash "$S" -effectcraft "-$SOURCE" -appname="Nova Motion" -packagename=com.novamotion.app -appicon="$PWD/assets/novamotion/icon.png"
+          bash "$S" -effectcraft "-$SOURCE" -appname="Bob Effect" -packagename=com.bobeffect.app -appicon="$PWD/assets/novamotion/icon.png"
       - name: Sign the APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -89,7 +89,9 @@ jobs:
           chmod 600 "$ks"
           apk="$(ls output/*.apk | head -n1)"
           [ -n "$apk" ] || { echo "no APK was produced"; exit 1; }
-          out="output/NovaMotion-$(basename "$apk" | sed -E 's/^[A-Za-z]+-//')"
+          ver="$(basename "$apk" | grep -Eo '[0-9]+\.[0-9]+\.[0-9][A-Za-z0-9.+-]*' | head -n1)"
+          [ -n "$ver" ] || ver="$(basename "$apk")"
+          out="output/BobEffect-$ver"
           "$apksigner_bin" sign --ks "$ks" --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEYSTORE_PASSWORD" \
             --ks-key-alias novamotion --out "$out" "$apk"
           rm -f "$apk"
