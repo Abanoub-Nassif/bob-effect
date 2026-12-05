@@ -97,6 +97,13 @@ bootstrap_gradle_jdk() {
 # storeFile, so verify the finished APK instead of trusting the build type.
 verify_apk_signature() {
     local apk="$1" certs
+    if [[ "${NOVA_SIGNER_RESIGNED_LATER:-}" == "1" && "${MODE:-release}" == "release" ]]; then
+        # The release job builds the APK unsigned and signs it once with the pinned release key in
+        # the workflow's Sign step, which verifies the pinned digest there. Signing here as well
+        # would leave the throwaway certificate in META-INF beside the release signature.
+        echo "  -> built unsigned: the release job signs this APK once with the pinned key" >&2
+        return 0
+    fi
     if ! command -v apksigner >/dev/null 2>&1; then
         echo "  -> apksigner not found; skipping the APK signature check" >&2
         return 0

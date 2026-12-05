@@ -764,7 +764,8 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let n = rows.len().max(1) as f32;
     let row_h = (area_h / n).clamp(14.0, 44.0);
     let stride = row_h + 3.0;
-    // More layers than fit: the wheel and a vertical drag scroll the rows.
+    // More layers than fit: the mouse wheel scrolls the rows (a drag is reserved for moving a
+    // bar, trimming its edge and scrubbing the playhead).
     let skey = egui::Id::new("nova-tl-off");
     let max_off = (rows.len() as f32 * stride - area_h).max(0.0);
     let mut off: f32 = ctx.data(|d| d.get_temp(skey)).unwrap_or(0.0);
@@ -1624,9 +1625,71 @@ fn text_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
-/// Where exports go on the phone: the shared Movies folder, so a file manager and the gallery
-/// find it. The app asks for "All files access" on first launch (see the SAF bridge).
-const EXPORT_DIR: &str = "/storage/emulated/0/Movies/Bob Effect";
+/// Where renders are written: the app's own external folder, which needs no storage permission.
+/// A finished file is then published into the shared Movies/Bob Effect collection through
+/// MediaStore (see crate::export_bridge), so a file manager and the gallery find it.
+fn export_dir() -> String {
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        crate::export_bridge::export_dir()
+            .unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned())
+    })
+    .clone()
+}
+
+fn export_mime(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".mp4") {
+        "video/mp4"
+    } else if lower.ends_with(".webm") {
+        "video/webm"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// Publish every finished render that is still sitting in the app's own folder, once each: the
+/// platform copies it into Movies/Bob Effect and drops the working copy. A refusal is shown in the
+/// export page instead of failing silently.
+fn publish_exports(ctx: &egui::Context, rendering: bool) {
+    if rendering {
+        return;
+    }
+    let dir = export_dir();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let now = ctx.input(|i| i.time);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() || meta.len() == 0 {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()).map(|n| n.to_string()) else {
+            continue;
+        };
+        let key = egui::Id::new(("nova-export-publish", name.clone()));
+        let last: f64 = ctx.data(|d| d.get_temp(key)).unwrap_or(f64::NEG_INFINITY);
+        if now - last < 30.0 {
+            continue;
+        }
+        ctx.data_mut(|d| d.insert_temp(key, now));
+        let full = path.to_string_lossy().into_owned();
+        if crate::export_bridge::publish(&full, &name, export_mime(&name)).is_none() {
+            let error = format!("Could not copy {name} into Movies/Bob Effect. The file is still in the app's own export folder.");
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-error"), error));
+        } else {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-error"), String::new()));
+        }
+    }
+}
 
 fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let ctx = ui.ctx().clone();
@@ -1634,6 +1697,8 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let mut fmt: String = ctx.data(|d| d.get_temp::<String>(fmt_id)).unwrap_or_else(|| "h264".to_string());
     let list = app.session.execute("renderQueue.list", json!({})).ok();
     let rendering = list.as_ref().and_then(|v| v.get("rendering")).and_then(|b| b.as_bool()).unwrap_or(false);
+    publish_exports(&ctx, rendering);
+    let publish_error: String = ctx.data(|d| d.get_temp(egui::Id::new("nova-export-error"))).unwrap_or_default();
     let progress = list.as_ref().and_then(|v| v.get("progress")).and_then(|x| x.as_f64()).unwrap_or(0.0);
     let items = list.as_ref().and_then(|v| v.get("items")).and_then(|x| x.as_array()).cloned().unwrap_or_default();
     let comp_name = app.session.active_comp_id().and_then(|id| app.session.project.item(id).map(|i| i.name.clone())).unwrap_or_else(|| "This composition".to_string());
@@ -1704,6 +1769,12 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             let name = it.get("compName").and_then(|v| v.as_str()).unwrap_or("Composition");
             let status = it.get("statusLabel").and_then(|v| v.as_str()).unwrap_or("");
             let out = it.get("outputPath").and_then(|v| v.as_str()).unwrap_or("");
+            let out = out
+                .rsplit('/')
+                .next()
+                .filter(|name| !name.is_empty())
+                .map(|name| format!("Movies/Bob Effect/{name}"))
+                .unwrap_or_default();
             ui.painter().text(pos2(ir.min.x + 14.0, ir.min.y + 12.0), Align2::LEFT_TOP, name, font(14.0), p.text);
             ui.painter().text(pos2(ir.min.x + 14.0, ir.min.y + 32.0), Align2::LEFT_TOP, status, font(11.5), p.accent);
             ui.painter().with_clip_rect(Rect::from_min_max(pos2(ir.min.x + 14.0, ir.min.y + 46.0), pos2(ir.max.x - 14.0, ir.max.y - 4.0))).text(pos2(ir.min.x + 14.0, ir.min.y + 46.0), Align2::LEFT_TOP, out, font(10.5), p.dim);
@@ -1721,11 +1792,16 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ui.add_space(12.0);
         let (nr, _) = ui.allocate_exact_size(vec2(w, 44.0), Sense::hover());
         ui.painter().text(pos2(x + 4.0, nr.min.y), Align2::LEFT_TOP, "The file appears in Movies/Bob Effect when the render finishes.", font(11.0), p.dim);
+        if !publish_error.is_empty() {
+            let (er, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+            ui.painter().text(pos2(x + 4.0, er.min.y), Align2::LEFT_TOP, publish_error.as_str(), font(11.0), p.accent);
+        }
         ui.add_space(20.0);
     });
     if do_add {
-        let _ = std::fs::create_dir_all(EXPORT_DIR);
-        let path = format!("{EXPORT_DIR}/[compName].[fileExtension]");
+        let dir = export_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let path = format!("{dir}/[compName].[fileExtension]");
         let comp = app.session.active_comp_id();
         let mut params = json!({"format": fmt.clone(), "output": path});
         if let Some(o) = params.as_object_mut()

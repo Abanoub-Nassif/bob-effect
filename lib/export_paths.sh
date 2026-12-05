@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Default export locations — the XDG user folders on Android.
+# Default export locations — the app's own external folder.
 #
 # Desktop apps resolve their Pictures/Movies/Documents folders through the XDG user
 # directories. Android has no such variables, so an app that falls back to its own
-# sandbox (or to Download) exports where the user cannot find the file. Point the
-# variables at the shared media folders instead; apps that honour them (the `dirs`
-# crate, `directories`, or a hand-rolled lookup) then export to Pictures, Movies,
-# Documents or Music, and an app that ignores them is unaffected.
+# sandbox (or to Download) exports where the user may not look. Point the variables at
+# folders the app can always write — /storage/emulated/0/Android/media/<pkg>/... — and an
+# app that honours them exports there. The shared Pictures/Movies folders are NOT used:
+# without "All files access" (which this app does not ask for) a write there fails on
+# Android 10+, so pointing the variables at them only produced failed exports. Finished
+# renders are published into Movies/Bob Effect through MediaStore by the export page.
 #
 # The edit is guarded and idempotent, and runs on the staged Android shell, so it
 # covers both the generated launchers and the per-app adapters.
@@ -20,10 +22,20 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python3 - "$ROOT" "$ANDROID_DIR" <<'PY'
 from pathlib import Path
 import sys
+import tomllib
 
 root, android_dir = Path(sys.argv[1]), Path(sys.argv[2])
 shell = android_dir / "src" / "lib.rs"
 if not shell.is_file():
+    sys.exit(0)
+
+try:
+    meta = tomllib.loads((android_dir / "Cargo.toml").read_text())
+    package = meta["package"]["metadata"]["android"]["package"]
+except Exception:
+    package = ""
+if not package:
+    print("  No package name in the launcher manifest; skipping the default export folders.")
     sys.exit(0)
 
 text = shell.read_text()
@@ -36,21 +48,24 @@ if anchor not in text:
     print("  No XDG cache setup found; skipping the default export folders.")
     sys.exit(0)
 
+media_root = f"/storage/emulated/0/Android/media/{package}"
+pairs = (
+    ("XDG_PICTURES_DIR", "Pictures"),
+    ("XDG_VIDEOS_DIR", "Movies"),
+    ("XDG_MUSIC_DIR", "Music"),
+    ("XDG_DOCUMENTS_DIR", "Documents"),
+    ("XDG_DOWNLOAD_DIR", "Download"),
+)
 block = (
-    '        // Android\'s shared media folders, so an app that honours the XDG user\n'
-    '        // directories exports to Pictures/Movies/Documents/Music instead of its\n'
-    '        // own sandbox (where the user cannot find the file).\n'
-    '        for (var, dir) in [\n'
-    '            ("XDG_PICTURES_DIR", "/storage/emulated/0/Pictures"),\n'
-    '            ("XDG_VIDEOS_DIR", "/storage/emulated/0/Movies"),\n'
-    '            ("XDG_MUSIC_DIR", "/storage/emulated/0/Music"),\n'
-    '            ("XDG_DOCUMENTS_DIR", "/storage/emulated/0/Documents"),\n'
-    '            ("XDG_DOWNLOAD_DIR", "/storage/emulated/0/Download"),\n'
-    '        ] {\n'
-    '            if std::path::Path::new(dir).is_dir() {\n'
-    '                std::env::set_var(var, dir);\n'
-    '            }\n'
-    '        }\n'
+    "        // The app's own external folder: writable with no storage permission, so an app\n"
+    "        // that honours the XDG user directories exports inside its own space instead of\n"
+    "        // failing on a shared folder it cannot write on Android 10+.\n"
+    "        for (var, dir) in [\n"
+    + "".join(f'            ("{var}", "{media_root}/{sub}"),\n' for var, sub in pairs)
+    + "        ] {\n"
+    "            let _ = std::fs::create_dir_all(dir);\n"
+    "            std::env::set_var(var, dir);\n"
+    "        }\n"
 )
 
 lines = text.splitlines(keepends=True)
@@ -58,6 +73,6 @@ for i, line in enumerate(lines):
     if anchor in line:
         lines.insert(i + 1, block)
         shell.write_text("".join(lines))
-        print("  Set the default export folders (Pictures/Movies/Documents/Music).")
+        print(f"  Set the default export folders inside the app's own storage ({media_root}).")
         break
 PY

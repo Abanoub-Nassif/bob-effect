@@ -294,7 +294,12 @@ PYICON
 
     local apk_dir="$ANDROID_DIR/android/build/outputs/apk/$gradle_variant"
     local built_apk
-    built_apk="$(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' ! -name '*-unsigned.apk' 2>/dev/null | head -n1)"
+    if [[ "${NOVA_SIGNER_RESIGNED_LATER:-}" == "1" && "$MODE" == "release" ]]; then
+        # Signed once, by the workflow, with the pinned key: Gradle leaves the release APK unsigned.
+        built_apk="$(find "$apk_dir" -maxdepth 1 -type f -name '*-unsigned.apk' 2>/dev/null | head -n1)"
+    else
+        built_apk="$(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' ! -name '*-unsigned.apk' 2>/dev/null | head -n1)"
+    fi
     [[ -n "$built_apk" && -f "$built_apk" ]] || {
         echo "Expected a Gradle APK under $apk_dir" >&2
         echo "Searching generated artifacts:" >&2

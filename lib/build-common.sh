@@ -4,6 +4,7 @@
 set -Eeuo pipefail
 
 MODE="${1:-release}"
+export MODE
 shift || true
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 export GIT_LFS_SKIP_SMUDGE=1
@@ -141,7 +142,10 @@ APP="${RAW_APP#-}"
 [[ "$APP" != -* && "$APP" =~ ^[a-z]+$ ]] || { echo "Invalid app name: $RAW_APP" >&2; usage; exit 2; }
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILDER_VERSION="1.0.0"
+# The version baked into the update checker (and shown in About) is the app's own version: it is
+# resolved from the launcher crate below and compared against the release tag, so it must never be
+# a builder-toolchain number.
+BUILDER_VERSION="0.0.0"
 UPDATE_API_URL="https://api.github.com/repos/Abanoub-Nassif/nova-motion/releases/latest"
 UPDATE_PAGE_URL="https://github.com/Abanoub-Nassif/nova-motion/releases/latest"
 
@@ -269,6 +273,8 @@ LOG="logs/$APP-$MODE-$STAMP.log"
 cd "$ANDROID_DIR"
 
 APP_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
+# One version everywhere: the About dialog, the APK's versionName and the update check.
+BUILDER_VERSION="$APP_VERSION"
 
 # Embed assets (craft-fonts, craft-i18n, models, contributors)
 embed_craft_assets

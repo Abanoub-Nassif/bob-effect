@@ -187,6 +187,19 @@ for p in ui_src.rglob("*.rs"):
 # differ in the constructor, in which crate defines the pieces, or in whether the type is the
 # eframe app at all (their desktop `main.rs` wraps an inner type exposing `logic`/`ui`). Record those
 # differences here so one launcher template still launches every app in the suite.
+# Registered by the Android shell for the EffectCraft touch shell: where a render is written (the
+# app's own folder, no permission needed) and how a finished file is published into the shared
+# Movies collection through MediaStore (see templates/android/export_bridge.rs).
+EXPORT_BRIDGE_REGISTER = """    {
+        let dir_bridge = saf_bridge.clone_ref();
+        let publish_bridge = saf_bridge.clone_ref();
+        effectcraft_ui_egui::export_bridge::set_handlers(
+            Box::new(move || dir_bridge.export_dir().ok().map(|path| path.to_string_lossy().into_owned())),
+            Box::new(move |path: &str, name: &str, mime: &str| publish_bridge.publish_export(path, name, mime).ok()),
+        );
+    }
+"""
+
 SPECIAL = {
     "filmcraft": {"app_type": "FilmcraftApp", "construct": "{app}::new(Session::default())"},
     "pdfcraft": {"construct": "{app}::new()"},
@@ -2619,6 +2632,8 @@ label = "{title}"
 launch_mode = "singleTask"
 orientation = "unspecified"
 exported = true
+# The keyboard resizes the window instead of covering the field that has focus.
+window_soft_input_mode = "adjustResize"
 # The MAIN/LAUNCHER filter that gives the APK a launcher icon; the remaining filters register
 # the app for its document types so the system can open and share them with it. Keep it inline:
 # lib/file_associations.py rewrites the single `intent_filter = ...` line in place.
@@ -2635,6 +2650,8 @@ label = "{title}"
 launch_mode = "singleTask"
 orientation = "unspecified"
 exported = true
+# The keyboard resizes the window instead of covering the field that has focus.
+window_soft_input_mode = "adjustResize"
 intent_filter = {intent_filter_value}
 '''
 
@@ -2696,19 +2713,14 @@ resources = "res"
 min_sdk_version = 28
 target_sdk_version = {target_sdk}
 
-# Let the app's own file browsers read and write files on the device (see
-# templates/android/SafActivity.java: safRequestStoragePermission). Legacy permissions cover
-# Android 12 and older; "All files access" covers Android 11+.
-[[package.metadata.android.uses_permission]]
-name = "android.permission.READ_EXTERNAL_STORAGE"
-max_sdk_version = 32
-
+# No "All files access" and no broad storage permission. Documents are opened through the system
+# picker (SAF) and exports are published into the shared Movies collection through MediaStore (see
+# templates/android/SafActivity.java: safPublishExport); neither needs a permission on Android 10+.
+# The legacy write permission is kept for Android 9 only, where a MediaStore insert still needs it,
+# and a device that denies it exports to the app's own folder instead of failing.
 [[package.metadata.android.uses_permission]]
 name = "android.permission.WRITE_EXTERNAL_STORAGE"
-max_sdk_version = 29
-
-[[package.metadata.android.uses_permission]]
-name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+max_sdk_version = 28
 
 # The update checker asks GitHub for a newer release of the builder (see
 # templates/android/UpdateCheck.java). Without this the request fails and no update is offered.
@@ -3926,7 +3938,7 @@ fn android_main(android_app: android_activity::AndroidApp) {{
     egui_winit::android_activity::set_vm(android_app.vm_as_ptr());
 {persist_env_call}    system_fonts::install_font_env(&android_app);
     let saf_bridge = saf::Bridge::new(&android_app);
-    saf_bridge.request_storage_permission();
+{"" if app != "effectcraft" else EXPORT_BRIDGE_REGISTER}
 {soundcraft_mic}    let saf_state = saf_new_state();
     let saf_inbox = SafInbox::default();
 {outer_construct}    let mut options = eframe::NativeOptions {{

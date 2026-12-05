@@ -423,28 +423,28 @@ def _path_pattern(ext):
     return manifest_pattern.replace("\\", "\\\\")
 
 
-def _by_extension_data(exts, typed):
+def _by_extension_data(exts):
     """Render the ``<data>`` elements that match ``exts`` by file name.
 
     ``host = "*"`` is not optional. Android only evaluates a path pattern when the ``<data>``
     element also declares an authority: AOSP ``IntentFilter.matchData`` performs the path check
     inside its ``if (mDataAuthorities != null)`` branch. A scheme-plus-path element with no host
-    therefore degenerates into a scheme-only match, i.e. it claims *every* ``file://`` and
-    ``content://`` URI -- which is what made the apps offer themselves for APKs and unrelated
-    files. The wildcard authority matches any host and, on devices that enable wildcard filtering,
-    an absent one too, so ``file://`` URIs still match; the path pattern keeps the match to the
-    app's own documents either way.
+    therefore degenerates into a scheme-only match, i.e. it claims *every* ``content://`` URI --
+    which is what made the apps offer themselves for APKs and unrelated files. The wildcard
+    authority matches any host and, on devices that enable wildcard filtering, an absent one too;
+    the path pattern keeps the match to the app's own documents either way.
 
-    With ``typed`` the element also declares ``mime_type = "*/*"`` so that it matches intents that
-    carry a type; without it, no type is declared and the element matches only typeless intents.
+    Only the ``content`` scheme is declared. A ``file://`` element is refused by the system on
+    Android 7+ (a file URI is not exposed outside the app) and, with no authority, it widens the
+    match instead of narrowing it. No MIME type is declared either: the element then matches only
+    typeless intents and never claims ``*/*``, which would offer the app for every document.
     """
-    extra = ', mime_type = "*/*"' if typed else ""
     return ", ".join(
-        '{{ scheme = "{0}", host = "*", path_pattern = "{1}"{2} }}'.format(
-            scheme, _path_pattern(ext), extra
+        '{{ scheme = "{0}", host = "*", path_pattern = "{1}" }}'.format(
+            scheme, _path_pattern(ext)
         )
         for ext in exts
-        for scheme in ("content", "file")
+        for scheme in ("content",)
     )
 
 
@@ -487,21 +487,7 @@ def intent_filter_toml(app):
         # type is declared, so a *typeless* ACTION_VIEW from a file manager matches here.
         filters.append(
             '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT"], data = [{0}] }}'.format(
-                _by_extension_data(exts, typed=False)
-            )
-        )
-        # Typed variant of the same match: a filter that declares a type only matches intents that
-        # carry one, and many providers and file managers stamp `application/octet-stream` (or
-        # another guess) on an extension Android does not know. `*/*` accepts whatever type was
-        # guessed while the path pattern still limits the match to this app's own extensions.
-        #
-        # ACTION_SEND is deliberately not offered here: a share intent carries its file in
-        # EXTRA_STREAM and has no data URI, and a filter that declares a scheme only matches intents
-        # that have one, so a by-name share target cannot be expressed without claiming every shared
-        # type. Known types are still shareable through the type-only SEND filter above.
-        filters.append(
-            '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT"], data = [{0}] }}'.format(
-                _by_extension_data(exts, typed=True)
+                _by_extension_data(exts)
             )
         )
 

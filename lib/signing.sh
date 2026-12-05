@@ -17,11 +17,11 @@ prepare_signing_key() {
     if [[ ! -f "$KEY_PASSWORD_FILE" ]]; then
         if [[ -n "${ARTCRAFT_KEYSTORE_PASSWORD:-}" ]]; then
             printf '%s\n' "$ARTCRAFT_KEYSTORE_PASSWORD" > "$KEY_PASSWORD_FILE"
-        elif [[ -f "$KEY" ]]; then
-            # Compatibility with earlier builder versions, which used this local-only password.
-            printf 'android\n' > "$KEY_PASSWORD_FILE"
         else
-            python3 -c 'import secrets; print(secrets.token_hex(24))' > "$KEY_PASSWORD_FILE"
+            # No password in the environment: generate a long random one for this build's own key.
+            # A keystore the builder did not create needs its password supplied through
+            # ARTCRAFT_KEYSTORE_PASSWORD; the builder never guesses a placeholder password.
+            python3 -c 'import secrets; print(secrets.token_hex(32))' > "$KEY_PASSWORD_FILE"
         fi
         chmod 600 "$KEY_PASSWORD_FILE"
     fi

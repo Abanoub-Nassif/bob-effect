@@ -34,6 +34,13 @@ if not (ui / "android_fullscreen.rs").exists():
     if "mod android_fullscreen;" not in t:
         lib_rs.write_text(t.rstrip() + "\npub mod android_fullscreen;\n", encoding="utf-8")
 
+(ui / "export_bridge.rs").write_text(
+    (root / "templates" / "android" / "export_bridge.rs").read_text(encoding="utf-8"), encoding="utf-8"
+)
+t = lib_rs.read_text(encoding="utf-8")
+if "mod export_bridge;" not in t:
+    lib_rs.write_text(t.rstrip() + "\npub mod export_bridge;\n", encoding="utf-8")
+
 edit(ui / "dock_ui.rs", "    fn panel_body(&mut self,", "    pub(crate) fn panel_body(&mut self,")
 
 frame = ui / "app" / "frame.rs"

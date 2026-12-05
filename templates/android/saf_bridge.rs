@@ -80,28 +80,6 @@ mod saf {
             }
         }
 
-        /// Ask the Activity (once, remembered) for broad device file access, so the app's own file
-        /// browsers can read and write files beyond the ones picked through SAF. Fire-and-forget:
-        /// the user answers in a system screen and the app carries on either way.
-        pub fn request_storage_permission(&self) {
-            let result = self.vm.attach_current_thread(|env| -> jni::errors::Result<()> {
-                // AndroidApp returns an unowned global ref; as_cast_raw borrows it.
-                let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
-                // SAFETY: AndroidApp retains this global Activity reference.
-                let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
-                env.call_method(
-                    &*activity,
-                    jni_str!("safRequestStoragePermission"),
-                    jni_sig!("()V"),
-                    &[],
-                )?;
-                Ok(())
-            });
-            if let Err(error) = result {
-                log::error!("Could not request Android file access: {error}");
-            }
-        }
-
         /// Ask the Activity for microphone / audio recording permission (SoundCraft).
         pub fn request_microphone_permission(&self) {
             let result = self.vm.attach_current_thread(|env| -> jni::errors::Result<()> {
@@ -368,6 +346,62 @@ mod saf {
                     let value = JString::cast_local(env, value)?;
                     let value: String = value.try_to_string(env)?;
                     Ok(PathBuf::from(value))
+                })
+                .map_err(|e| e.to_string())
+        }
+
+        /// The folder renders are written to: the app's own external storage, which needs no
+        /// permission (the Activity's `safExportDir`).
+        pub fn export_dir(&self) -> Result<PathBuf, String> {
+            self.vm
+                .attach_current_thread(|env| -> jni::errors::Result<PathBuf> {
+                    let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
+                    // SAFETY: AndroidApp retains this global Activity reference; as_cast_raw borrows it
+                    // without taking ownership or attempting to delete the reference.
+                    let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
+                    let value = env
+                        .call_method(&*activity, jni_str!("safExportDir"), jni_sig!("()Ljava/lang/String;"), &[])?
+                        .l()?;
+                    if value.is_null() {
+                        return Ok(std::env::temp_dir());
+                    }
+                    let value = JString::cast_local(env, value)?;
+                    let value: String = value.try_to_string(env)?;
+                    Ok(PathBuf::from(value))
+                })
+                .map_err(|e| e.to_string())
+        }
+
+        /// Publish a finished render into the shared Movies collection through MediaStore. Returns
+        /// where it landed ("Movies/Bob Effect/…"), or `None` when the device refused it.
+        pub fn publish_export(&self, path: &str, name: &str, mime: &str) -> Result<Option<String>, String> {
+            self.vm
+                .attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+                    let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
+                    // SAFETY: AndroidApp retains this global Activity reference; as_cast_raw borrows it
+                    // without taking ownership or attempting to delete the reference.
+                    let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
+                    let path_obj = JObject::from(env.new_string(path)?);
+                    let name_obj = JObject::from(env.new_string(name)?);
+                    let mime_obj = JObject::from(env.new_string(mime)?);
+                    let value = env
+                        .call_method(
+                            &*activity,
+                            jni_str!("safPublishExport"),
+                            jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+                            &[
+                                JValue::Object(&path_obj),
+                                JValue::Object(&name_obj),
+                                JValue::Object(&mime_obj),
+                            ],
+                        )?
+                        .l()?;
+                    if value.is_null() {
+                        return Ok(None);
+                    }
+                    let value = JString::cast_local(env, value)?;
+                    let value: String = value.try_to_string(env)?;
+                    Ok(if value.is_empty() { None } else { Some(value) })
                 })
                 .map_err(|e| e.to_string())
         }

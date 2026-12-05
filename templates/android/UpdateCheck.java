@@ -22,8 +22,9 @@ import java.util.concurrent.Executors;
 /**
  * A one-time check for a newer builder release on GitHub.
  *
- * <p>Every APK the builder produces carries the builder's own version. On launch this asks
- * GitHub for the repository's latest release; if that version is newer than the one baked in,
+ * <p>Every APK carries the app's own version (the same string About shows and the release tag
+ * uses). On launch this asks GitHub for the repository's latest release; if that version is newer
+ * than the one baked in,
  * the user is told and offered the download. The check is deliberately unobtrusive: it runs on
  * a background thread a few seconds after launch, needs the {@code INTERNET} permission, and
  * never blocks the app. A version that has already been offered is not offered again, so the
@@ -36,8 +37,8 @@ import java.util.concurrent.Executors;
 public final class UpdateCheck {
     private static final String TAG = "ArtCraftUpdate";
 
-    /** The app version baked into this APK. */
-    private static final String BUILDER_VERSION = "__BUILDER_VERSION__";
+    /** The app version baked into this APK (the launcher crate's version, filled at build time). */
+    private static final String APP_VERSION = "__BUILDER_VERSION__";
 
     /** GitHub's "latest release" endpoint for the builder's repository. */
     private static final String API_URL = "__UPDATE_API_URL__";
@@ -91,7 +92,7 @@ public final class UpdateCheck {
             if (latest == null || latest.isEmpty()) {
                 return;
             }
-            if (!isNewer(latest, BUILDER_VERSION)) {
+            if (!isNewer(latest, APP_VERSION)) {
                 return;
             }
             if (wasNotified(activity, latest)) {

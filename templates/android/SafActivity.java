@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -29,6 +30,7 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
@@ -620,44 +622,80 @@ public final class __CLASS__ extends NativeActivity {
     }
 
     /**
-     * Ask once, on first launch, for broad file access so the app's own file browsers can read and
-     * write files on the device (not only the ones it picked through SAF). Android 11+ grants it
-     * through the "All files access" settings screen; older versions request it at runtime. The
-     * ask is remembered so a refusal never nags; the grant can be changed later in Settings.
+     * Where renders are written: the app's own external folder, which needs no storage permission on
+     * any Android version. The export page publishes each finished file into the shared Movies
+     * collection through {@link #safPublishExport} afterwards.
      */
+    public String safExportDir() {
+        File root = appStorageDir();
+        File dir = new File(root, "exports");
+        if (!dir.mkdirs() && !dir.isDirectory()) {
+            Log.w(TAG, "Could not create the export folder " + dir + "; rendering into " + root);
+            return root.getAbsolutePath();
+        }
+        return dir.getAbsolutePath();
+    }
+
     /**
-     * Ask the user for broad device file access ("All files access"), so the app's own file
-     * browsers can read and write files beyond the ones picked through SAF, and the font
-     * folders the shell links are readable.
+     * Publish a finished render into the shared Movies/Bob Effect collection through MediaStore, so
+     * the gallery and a file manager find it, then drop the working copy. Returns where the file
+     * landed ("Movies/Bob Effect/name"), or an empty string when the device refused it.
      *
-     * The ask is repeated on every launch until the user grants it: the permission is what the
-     * app needs to work with the device's storage, and a dismissal is not an answer that lasts.
-     * Once it is granted, nothing is asked any more.
+     * Android 10+ needs no permission for this: the app inserts into a media collection it owns.
+     * Android 9 needs the legacy write permission, and a refusal is reported, never thrown.
      */
-    public void safRequestStoragePermission() {
-        runOnUiThread(() -> {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    if (!Environment.isExternalStorageManager()) {
-                        Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                        intent.setData(Uri.parse("package:" + getPackageName()));
-                        startActivity(intent);
-                    }
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(
-                                new String[] {
-                                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                                        Manifest.permission.WRITE_EXTERNAL_STORAGE
-                                },
-                                REQ_PERMISSIONS);
-                    }
+    public String safPublishExport(String srcPath, String displayName, String mimeType) {
+        if (srcPath == null || displayName == null) return "";
+        File src = new File(srcPath);
+        if (!src.isFile() || src.length() == 0) return "";
+        String type = (mimeType == null || mimeType.isEmpty()) ? "application/octet-stream" : mimeType;
+        String folder = Environment.DIRECTORY_MOVIES + "/Bob Effect";
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, type);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri collection = type.startsWith("image/")
+                        ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                Uri target = getContentResolver().insert(collection, values);
+                if (target == null) {
+                    Log.w(TAG, "MediaStore refused the export " + displayName);
+                    return "";
                 }
-            } catch (Exception e) {
-                Log.e(TAG, "Could not request file access", e);
+                try (InputStream in = new FileInputStream(src);
+                     OutputStream out = getContentResolver().openOutputStream(target)) {
+                    if (out == null) throw new Exception("no output stream for " + target);
+                    copyStream(in, out);
+                }
+                values.clear();
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(target, values, null, null);
+                src.delete();
+                return folder + "/" + displayName;
             }
-            // Microphone permission is only requested by apps that need it via safRequestMicrophonePermission()
-        });
+            // Android 9 and older: no scoped media collections, so write the shared folder directly.
+            File movies = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Bob Effect");
+            if (!movies.mkdirs() && !movies.isDirectory()) return "";
+            try (InputStream in = new FileInputStream(src);
+                 OutputStream out = new FileOutputStream(new File(movies, displayName))) {
+                copyStream(in, out);
+            }
+            src.delete();
+            return folder + "/" + displayName;
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not publish the export " + displayName, error);
+            return "";
+        }
+    }
+
+    private static void copyStream(InputStream in, OutputStream out) throws Exception {
+        byte[] buffer = new byte[1 << 16];
+        int read;
+        while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+        out.flush();
     }
 
     public void safRequestMicrophonePermission() {
@@ -1395,7 +1433,16 @@ public final class __CLASS__ extends NativeActivity {
                     }
                 }
             }
-            return relative.isEmpty() ? base.getAbsolutePath() : new File(base, relative).getAbsolutePath();
+            // A document id is provider-supplied text: canonicalize it and keep the result inside
+            // the volume the tree belongs to, so ".." in an id cannot walk out of the picked folder.
+            String basePath = base.getCanonicalPath();
+            File resolved = relative.isEmpty() ? base : new File(base, relative);
+            String resolvedPath = resolved.getCanonicalPath();
+            if (!resolvedPath.equals(basePath) && !resolvedPath.startsWith(basePath + File.separator)) {
+                Log.w(TAG, "Refusing a document id that leaves its volume: " + tree);
+                return null;
+            }
+            return resolvedPath;
         } catch (Exception e) {
             return null;
         }
@@ -1481,6 +1528,10 @@ public final class __CLASS__ extends NativeActivity {
             uris.add(data.getData());
         }
         if (uris.isEmpty()) { enqueueCancel(id, kind); return; }
+        if (uris.size() > MAX_IMPORT_FILES) {
+            Log.w(TAG, "Only the first " + MAX_IMPORT_FILES + " of " + uris.size() + " picked documents are staged");
+            uris = new ArrayList<>(uris.subList(0, MAX_IMPORT_FILES));
+        }
         for (Uri uri : uris) persistPermission(uri, data);
         io.execute(() -> {
             try {
@@ -1733,7 +1784,10 @@ public final class __CLASS__ extends NativeActivity {
             String candidate = attempt == 1 ? safe : stem + " (" + attempt + ")" + extension;
             File file = new File(dir, candidate);
             String mapped = prefs.getString("uri:" + file.getAbsolutePath(), null);
-            if (mapped == null || mapped.equals(owner) || !file.exists()) return file;
+            // A name that is already taken is only reused for the document it was staged from;
+            // another document with the same name gets the next free name instead of overwriting it.
+            if (!file.exists()) return file;
+            if (owner != null && owner.equals(mapped)) return file;
         }
         throw new Exception("Could not find a free name for the selected document in " + dir);
     }
@@ -1775,7 +1829,22 @@ public final class __CLASS__ extends NativeActivity {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("uri:" + path.getAbsolutePath(), uri.toString()).commit();
     }
 
+    /** The largest document the app stages, and how many a multi-file pick may bring in. */
+    private static final long MAX_IMPORT_BYTES = 512L * 1024L * 1024L;
+    private static final int MAX_IMPORT_FILES = 24;
+
     private void copyUriToFile(Uri uri, File destination) throws Exception {
+        long declared = 0;
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !cursor.isNull(index)) declared = cursor.getLong(index);
+            }
+        } catch (Exception ignored) { }
+        if (declared > MAX_IMPORT_BYTES) {
+            throw new Exception("That document is " + (declared / (1024 * 1024)) + " MB; the app stages at most "
+                    + (MAX_IMPORT_BYTES / (1024 * 1024)) + " MB of one file at a time.");
+        }
         try (android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r")) {
             if (pfd != null) {
                 try (FileInputStream in = new FileInputStream(pfd.getFileDescriptor());
@@ -1801,7 +1870,14 @@ public final class __CLASS__ extends NativeActivity {
         try (InputStream in = input; FileOutputStream out = new FileOutputStream(destination)) {
             byte[] buffer = new byte[256 * 1024];
             int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            long total = 0;
+            while ((count = in.read(buffer)) != -1) {
+                total += count;
+                if (total > MAX_IMPORT_BYTES) {
+                    throw new Exception("That document is larger than the " + (MAX_IMPORT_BYTES / (1024 * 1024)) + " MB the app stages at a time.");
+                }
+                out.write(buffer, 0, count);
+            }
             out.flush();
         }
     }
