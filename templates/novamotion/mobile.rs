@@ -2591,6 +2591,17 @@ mod nova_shell {
         assert!(hz.state().dialog.is_none(), "the 3D object dialog stayed open after OK");
         let names: Vec<String> = hz.state().session.active_comp().map(|c| c.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default();
         assert!(names.iter().any(|n| n.to_lowercase().contains("cube")), "no cube layer was added: {names:?}");
+        // The demo solid fills the frame and hides the cube, so switch its Video off and select
+        // the cube: the screenshot then shows the object itself.
+        let solid = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.name.contains("Solid")).map(|l| l.id.0));
+        if let Some(sid) = solid {
+            hz.state_mut().session.execute("layer.setSwitch", json!({"layers": [sid], "switch": "video", "value": false})).expect("hide the solid");
+        }
+        let cube = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.name.to_lowercase().contains("cube")).map(|l| l.id.0));
+        if let Some(cid) = cube {
+            hz.state_mut().session.state.selected_layers = vec![effectcraft_engine::project::LayerId(cid)];
+        }
+        hz.run_steps(3);
         shot(&mut hz, "phone-portrait-3d-added");
         hz.state_mut().session.execute("view.3d.default", json!({})).expect("view.3d.default failed");
         hz.run_steps(3);
