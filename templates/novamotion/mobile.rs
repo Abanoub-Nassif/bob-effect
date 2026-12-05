@@ -1808,7 +1808,7 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
 
         ui.add_space(12.0);
         let (nr, _) = ui.allocate_exact_size(vec2(w, 44.0), Sense::hover());
-        ui.painter().text(pos2(x + 4.0, nr.min.y), Align2::LEFT_TOP, "The file appears in Movies (or Pictures) under Bob Effect when the render finishes.", font(11.0), p.dim);
+        ui.painter().text(pos2(x + 4.0, nr.min.y), Align2::LEFT_TOP, "Appears under Bob Effect in Movies or Pictures.", font(11.0), p.dim);
         if !publish_saved.is_empty() {
             let (sr, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
             ui.painter().text(pos2(x + 4.0, sr.min.y), Align2::LEFT_TOP, format!("Saved to {publish_saved}"), font(11.0), p.dim);
