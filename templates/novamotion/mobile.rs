@@ -1910,7 +1910,6 @@ fn about_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     });
 }
 
-/// The + sheet: things to add to the current composition, 3D objects first, as big tiles.
 /// Every command the desktop menus offer, as a searchable list. One tap runs it, so nothing the
 /// desktop app can do is out of reach on a touch screen: the panels above cover the common work,
 /// and this covers the rest of the menu tree.
@@ -1955,19 +1954,22 @@ fn commands_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     lc.set_clip_rect(list.intersect(ui.clip_rect()));
     let row_h = 46.0;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(&mut lc, row_h, shown.len(), |ui, range| {
+        // Exactly one row per step, so the list's scroll offsets line up with what is drawn.
+        ui.spacing_mut().item_spacing.y = 0.0;
         for i in range {
             let it = &shown[i];
-            let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h - 4.0), Sense::click());
+            let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, it.enabled, a11y(&format!("{} {}", it.path.join(" > "), it.label))));
             let base = if resp.hovered() && it.enabled { p.card.gamma_multiply(1.3) } else { p.card };
-            ui.painter().rect_filled(rr, 10.0, base);
+            let card = rr.shrink2(vec2(0.0, 2.0));
+            ui.painter().rect_filled(card, 10.0, base);
             let col = if it.enabled { p.text } else { p.dim };
-            ui.painter().text(pos2(rr.min.x + 12.0, rr.center().y), Align2::LEFT_CENTER, &it.label, font(13.5), col);
+            ui.painter().text(pos2(card.min.x + 12.0, card.center().y), Align2::LEFT_CENTER, &it.label, font(13.5), col);
             let hint = match &it.shortcut {
                 Some(k) => format!("{}  ({k})", it.path.join(" > ")),
                 None => it.path.join(" > "),
             };
-            ui.painter().text(pos2(rr.max.x - 10.0, rr.center().y), Align2::RIGHT_CENTER, hint, font(10.5), p.dim);
+            ui.painter().text(pos2(card.max.x - 10.0, card.center().y), Align2::RIGHT_CENTER, hint, font(10.5), p.dim);
             if resp.clicked() && it.enabled {
                 run_now = Some((it.id.clone(), it.params.clone()));
             }
@@ -1985,6 +1987,7 @@ fn commands_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     }
 }
 
+/// The + sheet: things to add to the current composition, 3D objects first, as big tiles.
 fn add_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, phone: bool) {
     let ctx = ui.ctx().clone();
     let scrim = ui.interact(full, egui::Id::new("nova-scrim"), Sense::click());
