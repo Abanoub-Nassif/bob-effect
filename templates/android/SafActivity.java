@@ -636,59 +636,100 @@ public final class __CLASS__ extends NativeActivity {
         return dir.getAbsolutePath();
     }
 
+    /** Answers from the background export copies, drained by safPollExport(). */
+    private final ConcurrentLinkedQueue<String> exportResults = new ConcurrentLinkedQueue<>();
+
     /**
-     * Publish a finished render into the shared Movies/Bob Effect collection through MediaStore, so
-     * the gallery and a file manager find it, then drop the working copy. Returns where the file
-     * landed ("Movies/Bob Effect/name"), or an empty string when the device refused it.
+     * Publish a finished render into the shared media collection through MediaStore, so the gallery
+     * and a file manager find it, then drop the working copy. The copy runs on the background
+     * executor: a large render must not hold up the frame loop (Android would raise an ANR).
      *
-     * Android 10+ needs no permission for this: the app inserts into a media collection it owns.
-     * Android 9 needs the legacy write permission, and a refusal is reported, never thrown.
+     * Returns "queued" when the copy started, "denied" when this Android version needs the legacy
+     * storage permission first (the ask is started here), or "" when there is nothing to publish.
+     * The answer arrives through {@link #safPollExport}.
      */
     public String safPublishExport(String srcPath, String displayName, String mimeType) {
         if (srcPath == null || displayName == null) return "";
-        File src = new File(srcPath);
+        final File src = new File(srcPath);
         if (!src.isFile() || src.length() == 0) return "";
-        String type = (mimeType == null || mimeType.isEmpty()) ? "application/octet-stream" : mimeType;
-        String folder = Environment.DIRECTORY_MOVIES + "/Bob Effect";
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, type);
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
-                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                Uri collection = type.startsWith("image/")
-                        ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                        : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                Uri target = getContentResolver().insert(collection, values);
-                if (target == null) {
-                    Log.w(TAG, "MediaStore refused the export " + displayName);
-                    return "";
-                }
-                try (InputStream in = new FileInputStream(src);
-                     OutputStream out = getContentResolver().openOutputStream(target)) {
-                    if (out == null) throw new Exception("no output stream for " + target);
-                    copyStream(in, out);
-                }
-                values.clear();
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                getContentResolver().update(target, values, null, null);
-                src.delete();
-                return folder + "/" + displayName;
-            }
-            // Android 9 and older: no scoped media collections, so write the shared folder directly.
-            File movies = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Bob Effect");
-            if (!movies.mkdirs() && !movies.isDirectory()) return "";
-            try (InputStream in = new FileInputStream(src);
-                 OutputStream out = new FileOutputStream(new File(movies, displayName))) {
-                copyStream(in, out);
-            }
-            src.delete();
-            return folder + "/" + displayName;
-        } catch (Throwable error) {
-            Log.e(TAG, "Could not publish the export " + displayName, error);
-            return "";
+        final String type = (mimeType == null || mimeType.isEmpty()) ? "application/octet-stream" : mimeType;
+        final String name = safeName(displayName);
+        final boolean image = type.startsWith("image/");
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            // Android 9 and older have no scoped media collections: the public folder is written
+            // directly and needs the legacy write permission. Ask, and let the caller retry.
+            safRequestLegacyWritePermission();
+            return "denied";
         }
+        io.execute(() -> {
+            Uri target = null;
+            try {
+                // Images belong to the Pictures collection and videos to Movies; MediaStore refuses
+                // an image inserted with a Movies relative path.
+                final String folder = (image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES) + "/Bob Effect";
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, type);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    Uri collection = image
+                            ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                    target = getContentResolver().insert(collection, values);
+                    if (target == null) throw new Exception("MediaStore refused the export " + name);
+                    try (InputStream in = new FileInputStream(src);
+                         OutputStream out = getContentResolver().openOutputStream(target)) {
+                        if (out == null) throw new Exception("no output stream for " + target);
+                        copyStream(in, out);
+                    }
+                    values.clear();
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    getContentResolver().update(target, values, null, null);
+                } else {
+                    File dir = new File(
+                            Environment.getExternalStoragePublicDirectory(image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES),
+                            "Bob Effect");
+                    if (!dir.mkdirs() && !dir.isDirectory()) throw new Exception("could not create " + dir);
+                    try (InputStream in = new FileInputStream(src);
+                         OutputStream out = new FileOutputStream(new File(dir, name))) {
+                        copyStream(in, out);
+                    }
+                }
+                src.delete();
+                exportResults.offer("OK:" + folder + "/" + name);
+            } catch (Throwable error) {
+                Log.e(TAG, "Could not publish the export " + name, error);
+                // A pending MediaStore row left behind is invisible to the user and never cleaned up.
+                if (target != null) {
+                    try {
+                        getContentResolver().delete(target, null, null);
+                    } catch (Throwable ignored) { }
+                }
+                exportResults.offer("ERR:" + error);
+            }
+        });
+        return "queued";
+    }
+
+    /** Drain one finished export copy: "" when none, else "OK:<folder>/<name>" or "ERR:<message>". */
+    public String safPollExport() {
+        String value = exportResults.poll();
+        return value == null ? "" : value;
+    }
+
+    /**
+     * Android 9 only: ask for the legacy write permission the public Pictures/Movies folders need.
+     * Android 10+ writes through MediaStore and needs nothing; the permission is not even declared
+     * there (maxSdkVersion 28).
+     */
+    public void safRequestLegacyWritePermission() {
+        runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+            if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) return;
+            requestPermissions(new String[] { Manifest.permission.WRITE_EXTERNAL_STORAGE }, REQ_PERMISSIONS);
+        });
     }
 
     private static void copyStream(InputStream in, OutputStream out) throws Exception {

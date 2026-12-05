@@ -372,11 +372,12 @@ mod saf {
                 .map_err(|e| e.to_string())
         }
 
-        /// Publish a finished render into the shared Movies collection through MediaStore. Returns
-        /// where it landed ("Movies/Bob Effect/…"), or `None` when the device refused it.
-        pub fn publish_export(&self, path: &str, name: &str, mime: &str) -> Result<Option<String>, String> {
+        /// Start publishing a finished render into the shared media collection. Returns "queued",
+        /// "denied" (the platform needs the legacy write permission first) or "" for nothing to do.
+        /// The copy runs on the Activity's background executor; read the answer with `poll_export`.
+        pub fn publish_export(&self, path: &str, name: &str, mime: &str) -> Result<String, String> {
             self.vm
-                .attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+                .attach_current_thread(|env| -> jni::errors::Result<String> {
                     let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
                     // SAFETY: AndroidApp retains this global Activity reference; as_cast_raw borrows it
                     // without taking ownership or attempting to delete the reference.
@@ -397,11 +398,30 @@ mod saf {
                         )?
                         .l()?;
                     if value.is_null() {
-                        return Ok(None);
+                        return Ok(String::new());
                     }
                     let value = JString::cast_local(env, value)?;
-                    let value: String = value.try_to_string(env)?;
-                    Ok(if value.is_empty() { None } else { Some(value) })
+                    value.try_to_string(env)
+                })
+                .map_err(|e| e.to_string())
+        }
+
+        /// One finished export copy: "OK:<folder>/<name>", "ERR:<message>", or "" when none is done.
+        pub fn poll_export(&self) -> Result<String, String> {
+            self.vm
+                .attach_current_thread(|env| -> jni::errors::Result<String> {
+                    let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
+                    // SAFETY: AndroidApp retains this global Activity reference; as_cast_raw borrows it
+                    // without taking ownership or attempting to delete the reference.
+                    let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
+                    let value = env
+                        .call_method(&*activity, jni_str!("safPollExport"), jni_sig!("()Ljava/lang/String;"), &[])?
+                        .l()?;
+                    if value.is_null() {
+                        return Ok(String::new());
+                    }
+                    let value = JString::cast_local(env, value)?;
+                    value.try_to_string(env)
                 })
                 .map_err(|e| e.to_string())
         }
