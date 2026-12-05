@@ -29,6 +29,9 @@ jobs:
     env:
       MODE: ${{ inputs.mode }}
       ABIS: ${{ inputs.abis }}
+      # The build scripts read NOVA_ABIS; without it every build silently produced arm64 only,
+      # which would not install on the user's 32-bit phone.
+      NOVA_ABIS: ${{ inputs.abis }}
       SOURCE: ${{ inputs.source }}
       # Pinned third-party sources: a release builds from the exact bytes that were reviewed.
       NOVA_UPSTREAM_SHA: ${{ vars.NOVA_UPSTREAM_SHA }}
