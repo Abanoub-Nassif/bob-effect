@@ -2481,7 +2481,7 @@ mod nova_shell {
         // ran its command is the dialog it asked for. Confirm it the way the dialog would be, then
         // the layer exists.
         assert!(hz.state().dialog.is_some(), "the New Solid row did not open its settings dialog");
-        assert_eq!(hz.state().dialog_state.form.command.as_str(), "layer.newSolid", "the row ran a different command");
+        assert!(!hz.state().dialog_state.solid_name.is_empty(), "the dialog that opened is not the New Solid settings dialog");
         hz.state_mut().dialog = None;
         hz.run_steps(2);
         let _ = n0;

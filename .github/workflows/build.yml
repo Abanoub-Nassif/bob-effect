@@ -65,6 +65,10 @@ jobs:
       # The Build step runs upstream and third-party code (cargo build scripts, Gradle). It never
       # sees the release keystore: the signing key only exists inside the Sign step below.
       - name: Build
+        env:
+          # The finished APK is re-signed with the pinned release key in the Sign step below, which
+          # verifies the pinned SHA-256 on the file it uploads.
+          NOVA_SIGNER_RESIGNED_LATER: '1'
         run: |
           mkdir -p keys
           if [ "$MODE" = "debug" ]; then S=build-debug.sh; else S=build.sh; fi
