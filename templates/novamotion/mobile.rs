@@ -2112,7 +2112,7 @@ fn add_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, phone: 
         } else if cmd == "@shape" {
             // A shape layer with no shape draws nothing, so start from a rectangle.
             if let Err(e) = app.session.execute("layer.newShape", json!({"kind": "rectangle"})) {
-                app.ui.status = e;
+                app.ui.status = e.to_string();
             }
         } else {
             run(app, &ctx, cmd);
