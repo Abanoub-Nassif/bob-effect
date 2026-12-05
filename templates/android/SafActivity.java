@@ -1528,15 +1528,19 @@ public final class __CLASS__ extends NativeActivity {
             uris.add(data.getData());
         }
         if (uris.isEmpty()) { enqueueCancel(id, kind); return; }
+        // A pick can carry an unbounded number of documents; stage at most MAX_IMPORT_FILES of them.
+        final List<Uri> picked;
         if (uris.size() > MAX_IMPORT_FILES) {
             Log.w(TAG, "Only the first " + MAX_IMPORT_FILES + " of " + uris.size() + " picked documents are staged");
-            uris = new ArrayList<>(uris.subList(0, MAX_IMPORT_FILES));
+            picked = new ArrayList<>(uris.subList(0, MAX_IMPORT_FILES));
+        } else {
+            picked = uris;
         }
-        for (Uri uri : uris) persistPermission(uri, data);
+        for (Uri uri : picked) persistPermission(uri, data);
         io.execute(() -> {
             try {
                 JSONArray paths = new JSONArray();
-                for (Uri uri : uris) {
+                for (Uri uri : picked) {
                     File stage = newStageFile(displayName(uri), uri);
                     copyUriToFile(uri, stage);
                     rememberUri(stage, uri);
