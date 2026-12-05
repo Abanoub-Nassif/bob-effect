@@ -126,8 +126,8 @@ jobs:
           echo "Signed by the pinned certificate: $got"
           # One signer, one APK: the artifact uploaded below is exactly the file verified above.
           "$apksigner_bin" verify --verbose "$out" > /tmp/verify.txt || { echo "apksigner verify failed on the signed APK"; cat /tmp/verify.txt; exit 1; }
-          signers="$(grep -c 'Signer #' /tmp/certs.txt || true)"
-          [ "$signers" = "1" ] || { echo "expected exactly one signer, found $signers"; cat /tmp/certs.txt; exit 1; }
+          signers="$(grep -Eo 'certificate DN: .*' /tmp/certs.txt | sort -u | wc -l)"
+          [ "$signers" = "1" ] || { echo "expected exactly one signing certificate, found $signers"; cat /tmp/certs.txt; exit 1; }
           [ "$(ls output/*.apk | wc -l)" = "1" ] || { echo "output/ holds more than the signed APK"; ls -la output; exit 1; }
           rm -f "$ks"
           ls -la output
