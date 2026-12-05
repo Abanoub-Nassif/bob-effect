@@ -21,7 +21,7 @@ def edit(path: Path, old: str, new: str) -> None:
 
 (ui / "mobile.rs").write_text((root / "templates" / "novamotion" / "mobile.rs").read_text(encoding="utf-8"), encoding="utf-8")
 # The app mark is embedded by mobile.rs with include_bytes!, so it has to sit next to it.
-(ui / "bob-mark.png").write_bytes((root / "templates" / "novamotion" / "bob-mark.png").read_bytes())
+(ui / "bob-tile.png").write_bytes((root / "templates" / "novamotion" / "bob-tile.png").read_bytes())
 lib_rs = ui / "lib.rs"
 t = lib_rs.read_text(encoding="utf-8")
 if "pub mod mobile;" not in t:

@@ -213,14 +213,34 @@ package_and_sign_apk() {
     fi
     echo "  -> Gradle JDK: $gradle_jdk"
 
-    # Bob Effect: the adaptive launcher background is the icon's own colour field (a soft gradient
-    # taken from the artwork) instead of one flat brand colour, so the glow behind the mark runs to
-    # the edges of whatever shape the launcher masks the icon into.
-    if [[ -f "$ROOT/assets/novamotion/icon-bg.png" && -d "$ANDROID_DIR/res" ]]; then
+    # Bob Effect's adaptive launcher icon. The artwork's own background is a gradient, so the
+    # builder's flat-colour flood fill cannot strip it and the generated foreground keeps a hard
+    # square inside the mask. Both layers are therefore taken from the app's own files: a gradient
+    # background built from the artwork, and the transparent mark alone, scaled into the 66.56/108
+    # safe zone every launcher guarantees to show.
+    if [[ -d "$ANDROID_DIR/res" ]]; then
         mkdir -p "$ANDROID_DIR/res/drawable-xxxhdpi"
-        cp -f "$ROOT/assets/novamotion/icon-bg.png" "$ANDROID_DIR/res/drawable-xxxhdpi/ic_launcher_background.png"
-        rm -f "$ANDROID_DIR/res/drawable/ic_launcher_background.xml"
-        echo "  -> launcher background: gradient from assets/novamotion/icon-bg.png"
+        if [[ -f "$ROOT/assets/novamotion/icon-bg.png" ]]; then
+            cp -f "$ROOT/assets/novamotion/icon-bg.png" "$ANDROID_DIR/res/drawable-xxxhdpi/ic_launcher_background.png"
+            rm -f "$ANDROID_DIR/res/drawable/ic_launcher_background.xml"
+            echo "  -> launcher background: gradient from assets/novamotion/icon-bg.png"
+        fi
+        if [[ -f "$ROOT/assets/novamotion/mark.png" ]]; then
+            python3 - "$ROOT/assets/novamotion/mark.png" "$ANDROID_DIR/res/drawable-xxxhdpi/ic_launcher_foreground.png" <<'PYICON'
+import sys
+from PIL import Image
+
+src, out = sys.argv[1], sys.argv[2]
+canvas_px = 432                      # 108dp at xxxhdpi
+art_px = round(canvas_px * 66.56 / 108)  # the safe zone the launcher always shows
+mark = Image.open(src).convert("RGBA")
+mark.thumbnail((art_px, art_px), Image.LANCZOS)
+canvas = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 0))
+canvas.alpha_composite(mark, ((canvas_px - mark.width) // 2, (canvas_px - mark.height) // 2))
+canvas.save(out)
+PYICON
+            echo "  -> launcher foreground: the transparent mark, inside the 66% safe zone"
+        fi
     fi
 
     local gradle_task gradle_variant final_apk

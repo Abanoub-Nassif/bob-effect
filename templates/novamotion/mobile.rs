@@ -283,7 +283,7 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
 /// The Bob Effect mark: an accent rounded square with a white N.
 /// The app's own mark, embedded so the top bar and the home screen carry exactly the artwork the
 /// launcher icon is built from.
-const BOB_MARK_PNG: &[u8] = include_bytes!("bob-mark.png");
+const BOB_MARK_PNG: &[u8] = include_bytes!("bob-tile.png");
 
 fn bob_mark_texture(ctx: &egui::Context) -> egui::TextureHandle {
     let id = egui::Id::new("nova-bob-mark-tex");
@@ -303,8 +303,7 @@ fn bob_mark_texture(ctx: &egui::Context) -> egui::TextureHandle {
 
 fn logo_mark(ui: &Ui, c: egui::Pos2, size: f32, _p: &Pal) {
     let tex = bob_mark_texture(ui.ctx());
-    let w = size * (882.0 / 887.0);
-    let r = Rect::from_center_size(c, vec2(w, size));
+    let r = Rect::from_center_size(c, vec2(size, size));
     ui.painter().image(
         tex.id(),
         r,
