@@ -213,34 +213,55 @@ package_and_sign_apk() {
     fi
     echo "  -> Gradle JDK: $gradle_jdk"
 
-    # Bob Effect's adaptive launcher icon. The artwork's own background is a gradient, so the
-    # builder's flat-colour flood fill cannot strip it and the generated foreground keeps a hard
-    # square inside the mask. Both layers are therefore taken from the app's own files: a gradient
-    # background built from the artwork, and the transparent mark alone, scaled into the 66.56/108
-    # safe zone every launcher guarantees to show.
-    if [[ -d "$ANDROID_DIR/res" ]]; then
-        mkdir -p "$ANDROID_DIR/res/drawable-xxxhdpi"
-        if [[ -f "$ROOT/assets/novamotion/icon-bg.png" ]]; then
-            cp -f "$ROOT/assets/novamotion/icon-bg.png" "$ANDROID_DIR/res/drawable-xxxhdpi/ic_launcher_background.png"
-            rm -f "$ANDROID_DIR/res/drawable/ic_launcher_background.xml"
-            echo "  -> launcher background: gradient from assets/novamotion/icon-bg.png"
-        fi
-        if [[ -f "$ROOT/assets/novamotion/mark.png" ]]; then
-            python3 - "$ROOT/assets/novamotion/mark.png" "$ANDROID_DIR/res/drawable-xxxhdpi/ic_launcher_foreground.png" <<'PYICON'
+    # Bob Effect's launcher icon is the app's own artwork, edge to edge, with rounded corners and
+    # transparent corners outside them. The builder's own icon pass cannot do that: its adaptive
+    # foreground keeps a hard square inside the launcher mask, and its legacy icons are square. So
+    # every density and the adaptive foreground are written here from the one artwork file. The
+    # adaptive background stays the builder's solid colour, which only shows in the transparent
+    # corners on a launcher that masks to a shape wider than the artwork.
+    if [[ -d "$ANDROID_DIR/res" && -f "$ROOT/assets/novamotion/icon.png" ]]; then
+        python3 - "$ROOT/assets/novamotion/icon.png" "$ANDROID_DIR/res" <<'PYICON'
 import sys
-from PIL import Image
 
-src, out = sys.argv[1], sys.argv[2]
-canvas_px = 432                      # 108dp at xxxhdpi
-art_px = round(canvas_px * 66.56 / 108)  # the safe zone the launcher always shows
-mark = Image.open(src).convert("RGBA")
-mark.thumbnail((art_px, art_px), Image.LANCZOS)
-canvas = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 0))
-canvas.alpha_composite(mark, ((canvas_px - mark.width) // 2, (canvas_px - mark.height) // 2))
-canvas.save(out)
+from PIL import Image, ImageDraw
+
+art_path, res = sys.argv[1], sys.argv[2]
+art = Image.open(art_path).convert("RGBA")
+
+
+def rounded(size):
+    im = art.resize((size, size), Image.LANCZOS)
+    mask = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [0, 0, size * 4 - 1, size * 4 - 1], radius=int(size * 4 * 0.225), fill=255
+    )
+    mask = mask.resize((size, size), Image.LANCZOS)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(im, (0, 0), mask)
+    return out
+
+
+for density, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+    rounded(px).save(f"{res}/mipmap-{density}/ic_launcher.png")
+rounded(432).save(f"{res}/drawable-xxxhdpi/ic_launcher_foreground.png")
+
+# The background layer never shows except in the artwork's own transparent corners, so it takes
+# the artwork's corner colour and disappears behind it.
+r, g, b, _a = art.getpixel((2, 2))
+with open(f"{res}/drawable/ic_launcher_background.xml", "w") as fh:
+    fh.write(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<!-- Launcher background layer: the artwork corner colour, so it hides behind the artwork. -->\n'
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="108dp"\n'
+        '    android:height="108dp"\n'
+        '    android:viewportWidth="108"\n'
+        '    android:viewportHeight="108">\n'
+        f'    <path android:fillColor="#FF{r:02X}{g:02X}{b:02X}" android:pathData="M0,0h108v108h-108z" />\n'
+        '</vector>\n'
+    )
 PYICON
-            echo "  -> launcher foreground: the transparent mark, inside the 66% safe zone"
-        fi
+        echo "  -> launcher icon: the full artwork with rounded corners, all densities + adaptive foreground"
     fi
 
     local gradle_task gradle_variant final_apk
