@@ -1747,46 +1747,108 @@ fn edit_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect) {
     }
 }
 
+/// A section header on the home screen: a small caption over a hairline.
+fn section(ui: &mut Ui, w: f32, title: &str, p: &Pal) {
+    let (rr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+    ui.painter().text(pos2(rr.min.x + 4.0, rr.center().y - 2.0), Align2::LEFT_CENTER, title, font(12.0), p.dim);
+    ui.painter().line_segment([pos2(rr.min.x + 4.0, rr.max.y - 1.0), pos2(rr.max.x, rr.max.y - 1.0)], egui::Stroke::new(1.0, p.line));
+}
+
+/// The home screen: the app's front door in the Nova design. Start or open a project, pick up a
+/// recent one, or open one of the built-in templates, then Settings and Updates at the foot.
+/// The recent list comes from the app's own File > Open Recent history, and the templates are the
+/// engine's built-in templates, so every card here opens real content.
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
     let ctx = ui.ctx().clone();
-    let short = body.height() < 520.0;
-    let w = (body.width() - 32.0).min(520.0);
-    let x = body.center().x - w / 2.0;
-    let mut y = body.min.y + if short { 8.0 } else { 22.0 };
-    if !short {
-        logo_mark(ui, pos2(body.center().x, y + 34.0), 68.0, p);
-        y += 82.0;
-        ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Make motion graphics", font(if phone { 24.0 } else { 30.0 }), p.text);
-        y += if phone { 36.0 } else { 44.0 };
-        ui.painter().text(pos2(body.center().x, y), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(14.0), p.dim);
-        y += 40.0;
-    }
-    let (bh, gap) = if short { (50.0, 56.0) } else { (72.0, 82.0) };
-    let cards: [(&str, &str, &str, &str, Ic, bool); 3] = [
-        ("New project", "file.newProject", "New project", "Start with an empty composition", Ic::New, true),
-        ("Open project", "file.open", "Open project", "Continue a saved project", Ic::Open, false),
-        ("New composition", "app.newComp", "New composition", "Set size, length and frame rate", Ic::Comp, false),
-    ];
-    for (label, cmd, title, hint, ic, primary) in cards {
-        let r = Rect::from_min_size(pos2(x, y), vec2(w, bh));
-        let hint = if short { "" } else { hint };
-        if card_row(ui, cmd, r, label, title, hint, ic, primary, p) {
-            match crate::menus::invoke(app, &ctx, cmd, json!({})) {
-                Err(e) => app.ui.status = e,
-                Ok(r) if crate::menus::waits_on_dialog(&r) => {}
-                Ok(_) => app.ui.start_screen = false,
+    let w = (body.width() - 32.0).min(if phone { 520.0 } else { 620.0 });
+    let area = Rect::from_min_max(pos2(body.center().x - w / 2.0, body.min.y + 4.0), pos2(body.center().x + w / 2.0, body.max.y - 4.0));
+    let recents = crate::panels::home::recent_entries(&app.session.prefs);
+    let templates = crate::panels::templates::entries(app);
+    let mut act: Option<(&'static str, serde_json::Value)> = None;
+    let mut go_page: Option<u8> = None;
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-home"));
+    child.set_clip_rect(area.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = ui.available_width();
+        // The mark, the promise, nothing else.
+        let (hr, _) = ui.allocate_exact_size(vec2(w, 116.0), Sense::hover());
+        logo_mark(ui, pos2(hr.center().x, hr.min.y + 32.0), 58.0, p);
+        ui.painter().text(pos2(hr.center().x, hr.min.y + 74.0), Align2::CENTER_TOP, "Make motion graphics", font(if phone { 21.0 } else { 25.0 }), p.text);
+        ui.painter().text(pos2(hr.center().x, hr.min.y + 100.0), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(12.5), p.dim);
+        ui.add_space(12.0);
+        let cards: [(&str, &str, &str, Ic, bool); 3] = [
+            ("New project", "file.newProject", "Start with an empty composition", Ic::New, true),
+            ("Open project", "file.open", "Continue a saved project", Ic::Open, false),
+            ("New composition", "app.newComp", "Set size, length and frame rate", Ic::Comp, false),
+        ];
+        for (label, cmd, hint, ic, primary) in cards {
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 66.0), Sense::hover());
+            ui.add_space(8.0);
+            if card_row(ui, cmd, rr, label, label, hint, ic, primary, p) {
+                act = Some((cmd, json!({})));
             }
         }
-        y += gap;
+        ui.add_space(16.0);
+        section(ui, w, "RECENT PROJECTS", p);
+        if recents.is_empty() {
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 46.0), Sense::hover());
+            ui.add_space(6.0);
+            ui.painter().text(pos2(rr.min.x + 4.0, rr.center().y), Align2::LEFT_CENTER, "Nothing yet: projects you open show up here.", font(12.5), p.dim);
+        } else {
+            for e in recents.iter().take(4) {
+                let (rr, _) = ui.allocate_exact_size(vec2(w, 58.0), Sense::hover());
+                ui.add_space(6.0);
+                let hint = if e.exists { e.folder.as_str() } else { "Missing file" };
+                let label = format!("Recent: {}", e.name);
+                if card_row(ui, &format!("recent{}", e.index), rr, &label, &e.name, hint, Ic::Open, false, p) {
+                    act = Some(("file.open", json!({"path": e.path})));
+                }
+            }
+        }
+        ui.add_space(16.0);
+        section(ui, w, "START FROM A TEMPLATE", p);
+        let cols = if w > 520.0 { 3 } else { 2 };
+        let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+        for line in templates.chunks(cols) {
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 86.0), Sense::hover());
+            ui.add_space(8.0);
+            for (i, t) in line.iter().enumerate() {
+                let tr = Rect::from_min_size(pos2(rr.min.x + i as f32 * (cw + 10.0), rr.min.y), vec2(cw, 86.0));
+                let resp = ui.interact(tr, egui::Id::new(("nova-tpl", &t.id)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
+                let base = if resp.is_pointer_button_down_on() { p.card.gamma_multiply(1.35) } else { p.card };
+                ui.painter().rect_filled(tr, 14.0, base);
+                let inner = Rect::from_min_max(tr.min, pos2(tr.max.x - 6.0, tr.max.y));
+                let tp = ui.painter().with_clip_rect(inner);
+                tp.text(pos2(tr.min.x + 12.0, tr.min.y + 24.0), Align2::LEFT_CENTER, &t.name, font(13.5), p.text);
+                tp.text(pos2(tr.min.x + 12.0, tr.min.y + 46.0), Align2::LEFT_CENTER, format!("{} \u{b7} {}\u{d7}{}", t.category, t.width, t.height), font(10.5), p.dim);
+                tp.text(pos2(tr.min.x + 12.0, tr.min.y + 66.0), Align2::LEFT_CENTER, format!("{:.0} s", t.duration), font(10.5), p.dim);
+                if resp.clicked() {
+                    act = Some(("templates.create", json!({"id": t.id})));
+                }
+            }
+        }
+        ui.add_space(18.0);
+        let half = (w - 10.0) / 2.0;
+        let (rr, _) = ui.allocate_exact_size(vec2(w, 54.0), Sense::hover());
+        ui.add_space(6.0);
+        if card_row(ui, "home-settings", Rect::from_min_size(rr.min, vec2(half, 54.0)), "Settings", "Settings", "", Ic::Settings, false, p) {
+            go_page = Some(P_SETTINGS);
+        }
+        if card_row(ui, "home-updates", Rect::from_min_size(pos2(rr.min.x + half + 10.0, rr.min.y), vec2(half, 54.0)), "Updates", "Updates", "", Ic::Updates, false, p) {
+            go_page = Some(P_UPDATES);
+        }
+        ui.add_space(10.0);
+    });
+    if let Some(page) = go_page {
+        PAGE.store(page, Ordering::Relaxed);
     }
-    y += if short { 0.0 } else { 6.0 };
-    let half = (w - 10.0) / 2.0;
-    let ch = if short { 44.0 } else { 52.0 };
-    if card_row(ui, "home-settings", Rect::from_min_size(pos2(x, y), vec2(half, ch)), "Settings", "Settings", "", Ic::Settings, false, p) {
-        PAGE.store(P_SETTINGS, Ordering::Relaxed);
-    }
-    if card_row(ui, "home-updates", Rect::from_min_size(pos2(x + half + 10.0, y), vec2(half, ch)), "Updates", "Updates", "", Ic::Updates, false, p) {
-        PAGE.store(P_UPDATES, Ordering::Relaxed);
+    if let Some((cmd, params)) = act {
+        match crate::menus::invoke(app, &ctx, cmd, params) {
+            Err(e) => app.ui.status = e,
+            Ok(r) if crate::menus::waits_on_dialog(&r) => {}
+            Ok(_) => app.ui.start_screen = false,
+        }
     }
 }
 
@@ -2171,6 +2233,8 @@ mod nova_shell {
         for l in ["New project", "Open project", "New composition", "Settings", "Updates"] {
             assert!(hz.query_by_label(&format!("nova:{l}")).is_some(), "home button missing: {l}");
         }
+        // The home screen scrolls now, so bring the Updates card into the visible band first.
+        into_view(&mut hz, "nova:Updates", (60.0, h - 130.0));
         click(&mut hz, "Updates");
         assert_eq!(current_page(), P_UPDATES);
         shot(&mut hz, &format!("{tag}-updates"));
@@ -2296,6 +2360,43 @@ mod nova_shell {
         hz.state_mut().dialog = None;
         click(&mut hz, "Undo");
         click(&mut hz, "Redo");
+    }
+
+    /// The home screen: a real recent-projects list and the engine's built-in templates, each one
+    /// tap from opening.
+    #[test]
+    fn nova_shell_home_phone() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        let mut hz = app(412.0, 892.0);
+        // Save the demo project once so the recent list has a real entry.
+        let dir = std::env::temp_dir().join("nova-home-test");
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("Nova Demo.ecproj").to_string_lossy().to_string();
+        hz.state_mut().session.execute("file.saveAs", json!({"path": path})).expect("save the demo project");
+        if hz.state().session.prefs.recent_projects.is_empty() {
+            hz.state_mut().session.prefs.push_recent(&path);
+        }
+        hz.state_mut().ui.start_screen = true;
+        hz.run_steps(4);
+        shot(&mut hz, "phone-home");
+        assert!(hz.query_by_label_contains("nova:Recent: Nova Demo").is_some(), "the saved project is not in the recent list");
+        for name in ["Lower Third", "Title Card", "Logo Reveal", "Kinetic Type"] {
+            assert!(hz.query_by_label(&format!("nova:Template: {name}")).is_some(), "template card missing: {name}");
+        }
+        into_view(&mut hz, "nova:Template: Lower Third", (150.0, 780.0));
+        shot(&mut hz, "phone-home-templates");
+        click(&mut hz, "Template: Lower Third");
+        assert!(!hz.state().ui.start_screen, "opening a template did not leave the home screen");
+        let layers = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
+        assert!(layers > 0, "the template opened an empty composition");
+        shot(&mut hz, "phone-home-template-opened");
+        // Back home, the recent row reopens the saved project.
+        hz.state_mut().ui.start_screen = true;
+        hz.run_steps(4);
+        click(&mut hz, "Recent: Nova Demo");
+        assert!(!hz.state().ui.start_screen, "the recent row did not open the project");
     }
 
     /// The whole desktop menu tree on a phone: the All commands page searches and runs any menu
