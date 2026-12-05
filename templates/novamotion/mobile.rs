@@ -39,6 +39,7 @@ const P_SETTINGS: u8 = 6;
 const P_UPDATES: u8 = 7;
 const P_ABOUT: u8 = 8;
 const P_EXPORT: u8 = 9;
+const P_COMMANDS: u8 = 10;
 
 /// The Text panel's colour swatches: white, black, red, orange, green, blue.
 const TEXT_SWATCHES: [(&str, [u8; 3]); 6] = [
@@ -142,7 +143,7 @@ fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32
 #[derive(Clone, Copy)]
 enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
-    Save, Open, New, Export, Settings, Updates, About,
+    Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -256,6 +257,25 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
             pt.circle_stroke(c, u * 0.9, st);
             pt.circle_filled(at(0.0, -0.4), u * 0.11, col);
             pt.line_segment([at(0.0, -0.1), at(0.0, 0.5)], st);
+        }
+        Ic::Camera => {
+            pt.add(Shape::closed_line(poly(&[(-0.95, -0.45), (0.35, -0.45), (0.35, 0.45), (-0.95, 0.45)]), st));
+            pt.add(Shape::closed_line(poly(&[(0.35, -0.1), (0.95, -0.45), (0.95, 0.45), (0.35, 0.1)]), st));
+        }
+        Ic::Light => {
+            pt.circle_stroke(c, u * 0.32, st);
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                pt.line_segment([at(0.55 * a.cos(), 0.55 * a.sin()), at(0.95 * a.cos(), 0.95 * a.sin())], st);
+            }
+        }
+        Ic::Adjust => {
+            pt.circle_stroke(c, u * 0.85, st);
+            pt.add(Shape::convex_polygon(poly(&[(0.0, -0.85), (0.85, 0.0), (0.0, 0.85)]), col, Stroke::NONE));
+        }
+        Ic::Shape => {
+            pt.add(Shape::closed_line(poly(&[(-0.9, -0.9), (0.15, -0.9), (0.15, 0.15), (-0.9, 0.15)]), st));
+            pt.circle_stroke(at(0.35, 0.35), u * 0.5, st);
         }
     }
 }
@@ -372,6 +392,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
             P_UPDATES => updates_page(app, ui, body, &p),
             P_ABOUT => about_page(app, ui, body, &p),
             P_EXPORT => export_page(app, ui, body, &p),
+            P_COMMANDS => commands_page(app, ui, body, &p),
             P_MORE => workspace(app, ui, body, page, look),
             _ => workspace(app, ui, body, page, look),
         }
@@ -869,6 +890,14 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // The 3D layer switch, the way After Effects has it: once a layer is 3D it gains a Z
     // position and X/Y rotation, and this panel shows them.
     let is_3d = app.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
+    // The Timeline's switch columns and the Layer ▸ Blending Mode menu, as touch rows.
+    let sw_vals = app
+        .session
+        .active_comp()
+        .and_then(|c| c.layers.iter().find(|l| l.id.0 == lid))
+        .map(|l| [l.switches.solo, l.switches.locked, l.switches.shy, l.switches.motion_blur, l.switches.adjustment, l.switches.guide])
+        .unwrap_or([false; 6]);
+    let blend = app.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid)).map(|l| l.blend_mode.label().to_string()).unwrap_or_default();
     let pos = get_f(app, lid, "transform/position").unwrap_or_default();
     let scale = get_f(app, lid, "transform/scale").unwrap_or_default();
     let rot = get_f(app, lid, "transform/rotation").unwrap_or_default();
@@ -879,6 +908,9 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     child.set_clip_rect(r.intersect(ui.clip_rect()));
     let mut edits: Vec<(&'static str, serde_json::Value)> = Vec::new();
     let mut toggle_3d: Option<bool> = None;
+    let mut switch_toggle: Option<(&'static str, bool)> = None;
+    let mut blend_next = false;
+    let mut key_toggle: Option<&'static str> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
         // Fixed ranges, so a drag does not chase the value it just wrote.
@@ -937,9 +969,75 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         {
             edits.push(("transform/opacity", json!(no)));
         }
+        // The Timeline's switch columns (Solo, Lock, Shy, Motion blur, Adjustment, Guide).
+        {
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+            ui.add_space(6.0);
+            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "SWITCHES", font(11.0), p.dim);
+        }
+        let sw_names = ["Solo", "Lock", "Shy", "Motion blur", "Adjustment", "Guide"];
+        let sw_keys = ["solo", "lock", "shy", "motionBlur", "adjustment", "guide"];
+        let sw_labels: Vec<String> = sw_names.iter().map(|n| (*n).to_string()).collect();
+        for line in wrap_rows(&sw_labels, w) {
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+            ui.add_space(4.0);
+            let mut x = rr.min.x;
+            for &i in &line {
+                let pw = pill_w(sw_names[i]);
+                let pr = Rect::from_min_size(pos2(x, rr.min.y), vec2(pw, 34.0));
+                if tap(ui, &format!("sw{}", sw_keys[i]), pr, sw_names[i], sw_vals[i], p, 12.5) {
+                    switch_toggle = Some((sw_keys[i], !sw_vals[i]));
+                }
+                x += pw + 6.0;
+            }
+        }
+        {
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
+            ui.add_space(6.0);
+            if state_row(ui, "blend", rr, "Blending mode", &blend, true, p) {
+                blend_next = true;
+            }
+        }
+        // A keyframe on each transform property at the playhead (Animation ▸ Add Keyframe).
+        {
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+            ui.add_space(6.0);
+            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "KEYFRAMES", font(11.0), p.dim);
+        }
+        let kf_names = ["Key Position", "Key Scale", "Key Rotation", "Key Opacity"];
+        let kf_props = ["position", "scale", "rotation", "opacity"];
+        let kf_labels: Vec<String> = kf_names.iter().map(|n| (*n).to_string()).collect();
+        for line in wrap_rows(&kf_labels, w) {
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+            ui.add_space(4.0);
+            let mut x = rr.min.x;
+            for &i in &line {
+                let pw = pill_w(kf_names[i]);
+                let pr = Rect::from_min_size(pos2(x, rr.min.y), vec2(pw, 34.0));
+                if tap(ui, &format!("kf{}", kf_props[i]), pr, kf_names[i], false, p, 12.0) {
+                    key_toggle = Some(kf_props[i]);
+                }
+                x += pw + 6.0;
+            }
+        }
     });
     if let Some(on) = toggle_3d
         && let Err(e) = app.session.execute("layer.setSwitch", json!({"layers": [lid], "switch": "threeD", "value": on}))
+    {
+        app.ui.status = e.to_string();
+    }
+    if let Some((name, on)) = switch_toggle
+        && let Err(e) = app.session.execute("layer.setSwitch", json!({"layers": [lid], "switch": name, "value": on}))
+    {
+        app.ui.status = e.to_string();
+    }
+    if blend_next
+        && let Err(e) = app.session.execute("layer.setBlendMode", json!({"layers": [lid], "step": 1}))
+    {
+        app.ui.status = e.to_string();
+    }
+    if let Some(prop) = key_toggle
+        && let Err(e) = app.session.execute("keys.toggleTransform", json!({"layers": [lid], "prop": prop}))
     {
         app.ui.status = e.to_string();
     }
@@ -1728,10 +1826,10 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let w = if two { (tw - 12.0) / 2.0 } else { tw };
     let x0 = body.center().x - tw / 2.0;
     let y0 = body.min.y + if two { 8.0 } else { 14.0 };
-    // The seven rows always fit the panel, however short the phone or tall the tablet.
-    let step = if two { 54.0 } else { ((body.height() - 28.0) / 7.0).clamp(46.0, 76.0) };
+    // The rows always fit the panel, however short the phone or tall the tablet.
+    let step = if two { 54.0 } else { ((body.height() - 28.0) / 8.0).clamp(46.0, 76.0) };
     let rh = if two { 46.0 } else { (step - 10.0).max(38.0) };
-    let rows: [(&str, &str, &str, Ic, &str); 7] = [
+    let rows: [(&str, &str, &str, Ic, &str); 8] = [
         ("Save project", "file.save", "Save to this device", Ic::Save, "file.save"),
         ("Open project", "file.open", "Open a saved project", Ic::Open, "file.open"),
         ("New project", "file.newProject", "Start from scratch", Ic::New, "file.newProject"),
@@ -1739,6 +1837,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("Settings", "@settings", "Layout, orientation, fullscreen", Ic::Settings, "@settings"),
         ("Updates", "@updates", "Version and new releases", Ic::Updates, "@updates"),
         ("About", "@about", "Credits and licenses", Ic::About, "@about"),
+        ("All commands", "@commands", "Every menu command", Ic::Effects, "@commands"),
     ];
     for (i, (label, _k, hint, ic, cmd)) in rows.into_iter().enumerate() {
         let (cx, cy) = if two { (x0 + (i % 2) as f32 * (w + 12.0), y0 + (i / 2) as f32 * step) } else { (x0, y0 + i as f32 * step) };
@@ -1750,6 +1849,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
                 "@settings" => PAGE.store(P_SETTINGS, Ordering::Relaxed),
                 "@updates" => PAGE.store(P_UPDATES, Ordering::Relaxed),
                 "@about" => PAGE.store(P_ABOUT, Ordering::Relaxed),
+                "@commands" => PAGE.store(P_COMMANDS, Ordering::Relaxed),
                 c => {
                     run(app, &ctx, c);
                     if c == "file.newProject" || c == "file.open" {
@@ -1811,48 +1911,142 @@ fn about_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
 }
 
 /// The + sheet: things to add to the current composition, 3D objects first, as big tiles.
+/// Every command the desktop menus offer, as a searchable list. One tap runs it, so nothing the
+/// desktop app can do is out of reach on a touch screen: the panels above cover the common work,
+/// and this covers the rest of the menu tree.
+fn commands_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
+    let ctx = ui.ctx().clone();
+    let back = Rect::from_min_size(body.min + vec2(10.0, 8.0), vec2(84.0, 40.0));
+    if tap(ui, "back", back, "< Back", false, p, 14.0) {
+        PAGE.store(P_MORE, Ordering::Relaxed);
+    }
+    ui.painter().text(pos2(back.max.x + 10.0, back.center().y), Align2::LEFT_CENTER, "All commands", font(18.0), p.text);
+    let qid = egui::Id::new("nova-cmd-q");
+    let mut q: String = ctx.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
+    let sw = (body.width() - 32.0).min(720.0);
+    let sr = Rect::from_min_size(pos2(body.center().x - sw / 2.0, body.min.y + 56.0), vec2(sw, 42.0));
+    ui.painter().rect_filled(sr, 21.0, p.card);
+    let mut field = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink2(vec2(16.0, 5.0))).id_salt("nova-cmd-search"));
+    field.add(
+        egui::TextEdit::singleline(&mut q)
+            .hint_text("Search all commands")
+            .frame(egui::Frame::NONE)
+            .desired_width(sr.width() - 32.0),
+    );
+    ctx.data_mut(|d| d.insert_temp(qid, q.clone()));
+    let all = crate::menus::menu_items(app);
+    let total = all.len();
+    let ql = q.trim().to_lowercase();
+    let shown: Vec<crate::menus::MenuItem> = all
+        .into_iter()
+        // Quitting is the Android back gesture's job, not a row.
+        .filter(|it| !it.id.starts_with("app.quit"))
+        .filter(|it| {
+            ql.is_empty()
+                || it.label.to_lowercase().contains(&ql)
+                || it.path.join(" ").to_lowercase().contains(&ql)
+                || it.id.to_lowercase().contains(&ql)
+        })
+        .collect();
+    ui.painter().text(pos2(sr.max.x, back.center().y), Align2::RIGHT_CENTER, format!("{} of {total}", shown.len()), font(11.5), p.dim);
+    let list = Rect::from_min_max(pos2(sr.min.x, sr.max.y + 8.0), pos2(sr.max.x, body.max.y - 6.0));
+    let mut run_now: Option<(String, serde_json::Value)> = None;
+    let mut lc = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("nova-cmd-list"));
+    lc.set_clip_rect(list.intersect(ui.clip_rect()));
+    let row_h = 46.0;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(&mut lc, row_h, shown.len(), |ui, range| {
+        for i in range {
+            let it = &shown[i];
+            let (rr, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h - 4.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, it.enabled, a11y(&format!("{} {}", it.path.join(" > "), it.label))));
+            let base = if resp.hovered() && it.enabled { p.card.gamma_multiply(1.3) } else { p.card };
+            ui.painter().rect_filled(rr, 10.0, base);
+            let col = if it.enabled { p.text } else { p.dim };
+            ui.painter().text(pos2(rr.min.x + 12.0, rr.center().y), Align2::LEFT_CENTER, &it.label, font(13.5), col);
+            let hint = match &it.shortcut {
+                Some(k) => format!("{}  ({k})", it.path.join(" > ")),
+                None => it.path.join(" > "),
+            };
+            ui.painter().text(pos2(rr.max.x - 10.0, rr.center().y), Align2::RIGHT_CENTER, hint, font(10.5), p.dim);
+            if resp.clicked() && it.enabled {
+                run_now = Some((it.id.clone(), it.params.clone()));
+            }
+        }
+    });
+    if let Some((id, params)) = run_now {
+        match crate::menus::invoke(app, &ctx, &id, params) {
+            Ok(_) => {
+                if id.starts_with("file.open") || id == "file.newProject" {
+                    PAGE.store(P_PREVIEW, Ordering::Relaxed);
+                }
+            }
+            Err(e) => app.ui.status = e,
+        }
+    }
+}
+
 fn add_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, phone: bool) {
     let ctx = ui.ctx().clone();
     let scrim = ui.interact(full, egui::Id::new("nova-scrim"), Sense::click());
     ui.painter().rect_filled(full, 0.0, Color32::from_black_alpha(150));
     let w = (full.width() - 24.0).min(520.0);
     let cols = if w > 440.0 { 3 } else { 2 };
-    let rows = 6 / cols;
     let tile_h = 92.0;
-    let h = 56.0 + rows as f32 * (tile_h + 10.0) + 6.0;
-    let x = if phone { full.center().x - w / 2.0 } else { full.max.x - w - 12.0 };
-    let r = Rect::from_min_size(pos2(x, full.min.y + 62.0), vec2(w, h));
-    ui.painter().rect_filled(r, 20.0, p.bar);
-    ui.painter().text(r.min + vec2(18.0, 16.0), Align2::LEFT_TOP, "Add to composition", font(17.0), p.text);
-    let items: [(&str, &str, &str, Ic); 6] = [
+    let items: [(&str, &str, &str, Ic); 10] = [
         ("3D object (cube, sphere, ...)", "@primitive", "3D object", Ic::Cube),
         ("Text", "layer.newText", "Text", Ic::Text),
         ("Solid (colour layer)", "layer.newSolid", "Solid", Ic::Solid),
         ("Null object", "layer.newNull", "Null", Ic::Null),
+        ("Shape layer", "@shape", "Shape", Ic::Shape),
+        ("Camera", "layer.newCamera", "Camera", Ic::Camera),
+        ("Light", "layer.newLight", "Light", Ic::Light),
+        ("Adjustment layer", "layer.newAdjustment", "Adjustment", Ic::Adjust),
         ("Footage (video, image, audio)", "file.import", "Footage", Ic::Footage),
         ("New composition", "app.newComp", "Composition", Ic::Comp),
     ];
+    let lines = (items.len() + cols - 1) / cols;
+    let want = 56.0 + lines as f32 * (tile_h + 10.0) + 6.0;
+    // A landscape phone is shorter than the grid, so the sheet scrolls instead of running off.
+    let h = want.min((full.height() - 74.0).max(180.0));
+    let x = if phone { full.center().x - w / 2.0 } else { full.max.x - w - 12.0 };
+    let r = Rect::from_min_size(pos2(x, full.min.y + 62.0), vec2(w, h));
+    ui.painter().rect_filled(r, 20.0, p.bar);
+    ui.painter().text(r.min + vec2(18.0, 16.0), Align2::LEFT_TOP, "Add to composition", font(17.0), p.text);
     let tw = (w - 24.0 - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+    let grid = Rect::from_min_max(pos2(r.min.x + 12.0, r.min.y + 52.0), pos2(r.max.x - 12.0, r.max.y - 6.0));
     let mut picked: Option<&str> = None;
-    for (i, (label, cmd, title, ic)) in items.iter().enumerate() {
-        let tx = r.min.x + 12.0 + (i % cols) as f32 * (tw + 10.0);
-        let ty = r.min.y + 52.0 + (i / cols) as f32 * (tile_h + 10.0);
-        let rr = Rect::from_min_size(pos2(tx, ty), vec2(tw, tile_h));
-        let resp = ui.interact(rr, egui::Id::new(("nova-tile", *cmd)), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-        let first = i == 0;
-        let base = if first { p.accent.gamma_multiply(0.35) } else { p.card };
-        ui.painter().rect_filled(rr, 16.0, if resp.is_pointer_button_down_on() { base.gamma_multiply(1.3) } else { base });
-        draw_icon(ui, *ic, pos2(rr.center().x, rr.min.y + 34.0), 28.0, if first { p.accent } else { p.text });
-        ui.painter().text(pos2(rr.center().x, rr.max.y - 20.0), Align2::CENTER_CENTER, *title, font(14.0), p.text);
-        if resp.clicked() {
-            picked = Some(*cmd);
+    let mut g = ui.new_child(egui::UiBuilder::new().max_rect(grid).id_salt("nova-sheet-grid"));
+    g.set_clip_rect(grid.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut g, |ui| {
+        let mut i = 0usize;
+        for line in items.chunks(cols) {
+            let (rowr, _) = ui.allocate_exact_size(vec2(ui.available_width(), tile_h), Sense::hover());
+            for (k, (label, cmd, title, ic)) in line.iter().enumerate() {
+                let rr = Rect::from_min_size(pos2(rowr.min.x + k as f32 * (tw + 10.0), rowr.min.y), vec2(tw, tile_h));
+                let resp = ui.interact(rr, egui::Id::new(("nova-tile", *cmd)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+                let first = i == 0;
+                let base = if first { p.accent.gamma_multiply(0.35) } else { p.card };
+                ui.painter().rect_filled(rr, 16.0, if resp.is_pointer_button_down_on() { base.gamma_multiply(1.3) } else { base });
+                draw_icon(ui, *ic, pos2(rr.center().x, rr.min.y + 34.0), 28.0, if first { p.accent } else { p.text });
+                ui.painter().text(pos2(rr.center().x, rr.max.y - 20.0), Align2::CENTER_CENTER, *title, font(14.0), p.text);
+                if resp.clicked() {
+                    picked = Some(*cmd);
+                }
+                i += 1;
+            }
+            ui.add_space(10.0);
         }
-    }
+    });
     if let Some(cmd) = picked {
         SHEET.store(0, Ordering::Relaxed);
         if cmd == "@primitive" {
             if let Err(e) = panels::primitive_dialog::open(app) {
+                app.ui.status = e;
+            }
+        } else if cmd == "@shape" {
+            // A shape layer with no shape draws nothing, so start from a rectangle.
+            if let Err(e) = app.session.execute("layer.newShape", json!({"kind": "rectangle"})) {
                 app.ui.status = e;
             }
         } else {
@@ -2099,6 +2293,108 @@ mod nova_shell {
         hz.state_mut().dialog = None;
         click(&mut hz, "Undo");
         click(&mut hz, "Redo");
+    }
+
+    /// The whole desktop menu tree on a phone: the All commands page searches and runs any menu
+    /// entry, and the Properties panel carries the Timeline's layer switches, the blending mode
+    /// and a keyframe button per transform property.
+    #[test]
+    fn nova_shell_commands_phone() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        PAGE.store(P_MORE, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        FULL_TL.store(0, Ordering::Relaxed);
+        EDIT_TAB.store(0, Ordering::Relaxed);
+        let mut hz = app(412.0, 892.0);
+        hz.state_mut().ui.start_screen = false;
+        hz.run_steps(4);
+        assert!(hz.query_by_label("nova:All commands").is_some(), "the More page has no All commands row");
+        shot(&mut hz, "phone-more-commands");
+        click(&mut hz, "All commands");
+        assert_eq!(current_page(), P_COMMANDS, "the All commands row did not open the list");
+        shot(&mut hz, "phone-commands");
+        let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
+        hz.get_by_label("Search all commands").type_text("solid");
+        hz.run_steps(4);
+        shot(&mut hz, "phone-commands-search");
+        hz.get_by_label_contains("Layer > New Solid").click();
+        hz.run_steps(4);
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0 + 1), "a command row did not run its command");
+        shot(&mut hz, "phone-commands-ran");
+        click(&mut hz, "< Back");
+        assert_eq!(current_page(), P_MORE, "Back left the command list");
+        // Select a layer, then use the switch, blending and keyframe rows in Properties.
+        click(&mut hz, "Layers");
+        let first = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone())).expect("no layer to select");
+        click(&mut hz, &first);
+        let lid = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
+        click(&mut hz, "Edit");
+        click(&mut hz, "Properties");
+        let tab = { hz.get_by_label("nova:Properties").rect() };
+        let band = (tab.max.y + 6.0, 892.0 - 112.0);
+        // The blending row's label carries the mode, so scroll to it by prefix.
+        fn into_view_prefix(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str, band: (f32, f32)) {
+            for _ in 0..12 {
+                let cy = {
+                    match hz.query_by_label_contains(label) {
+                        Some(n) => n.rect().center().y,
+                        None => return,
+                    }
+                };
+                if cy > band.0 && cy < band.1 {
+                    return;
+                }
+                let dy = if cy > band.1 { -40.0 } else { 40.0 };
+                scroll(hz, pos2(206.0, (band.0 + band.1) * 0.5), dy, 2);
+                hz.run_steps(20);
+            }
+        }
+        into_view(&mut hz, "nova:Solo", band);
+        shot(&mut hz, "phone-properties-switches");
+        click(&mut hz, "Solo");
+        let solo = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.switches.solo)).unwrap_or(false);
+        assert!(solo, "the Solo pill did not set the layer's Solo switch");
+        let blend0 = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.blend_mode.label())).unwrap_or("");
+        into_view_prefix(&mut hz, "nova:Blending mode", band);
+        hz.get_by_label_contains("nova:Blending mode").click();
+        hz.run_steps(3);
+        let blend1 = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.blend_mode.label())).unwrap_or("");
+        assert_ne!(blend0, blend1, "the Blending mode row did not change the blend mode: {blend0}");
+        shot(&mut hz, "phone-properties-blend");
+        into_view(&mut hz, "nova:Key Position", band);
+        click(&mut hz, "Key Position");
+        let animated = hz
+            .state_mut()
+            .session
+            .execute("prop.get", json!({"layer": lid, "path": "transform/position"}))
+            .ok()
+            .and_then(|v| v.get("animated").and_then(|a| a.as_bool()))
+            .unwrap_or(false);
+        assert!(animated, "the Key Position pill did not keyframe the position");
+        shot(&mut hz, "phone-properties-keyframe");
+        hz.state_mut().ui.status.clear();
+        // The + sheet's new layer tiles.
+        click(&mut hz, "Preview");
+        click(&mut hz, "+");
+        assert!(sheet_open(), "the + sheet did not open");
+        for l in ["Shape layer", "Camera", "Light", "Adjustment layer"] {
+            assert!(hz.query_by_label(&format!("nova:{l}")).is_some(), "add tile missing: {l}");
+        }
+        shot(&mut hz, "phone-add-sheet-full");
+        let c0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
+        click(&mut hz, "Camera");
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 1), "the Camera tile did not add a camera");
+        click(&mut hz, "+");
+        click(&mut hz, "Light");
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 2), "the Light tile did not add a light");
+        click(&mut hz, "+");
+        click(&mut hz, "Shape layer");
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 3), "the Shape tile did not add a shape layer");
+        click(&mut hz, "+");
+        click(&mut hz, "Adjustment layer");
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 4), "the Adjustment tile did not add a layer");
+        hz.run_steps(2);
+        shot(&mut hz, "phone-add-sheet-added");
     }
 
     /// The 3D layer switch, as the user means it: a normal solid turned 3D, moved on Z and
