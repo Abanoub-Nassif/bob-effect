@@ -195,7 +195,7 @@ EXPORT_BRIDGE_REGISTER = """    {
         let publish_bridge = saf_bridge.clone_ref();
         effectcraft_ui_egui::export_bridge::set_handlers(
             Box::new(move || dir_bridge.export_dir().ok().map(|path| path.to_string_lossy().into_owned())),
-            Box::new(move |path: &str, name: &str, mime: &str| publish_bridge.publish_export(path, name, mime).ok()),
+            Box::new(move |path: &str, name: &str, mime: &str| publish_bridge.publish_export(path, name, mime).ok().flatten()),
         );
     }
 """
