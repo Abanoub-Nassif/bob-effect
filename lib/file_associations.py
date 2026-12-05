@@ -409,18 +409,24 @@ def _mime_types(app):
     return seen
 
 
+# What a document provider (Drive, Gmail, file managers) reports for a project file it does not know.
+PROVIDER_PROJECT_MIMES = (
+    "application/octet-stream",
+    "application/zip",
+    "application/x-zip-compressed",
+    "application/json",
+)
+
+
 def _path_pattern(ext):
     """Return the TOML spelling of the glob that matches ``.<ext>`` at the end of a path.
 
-    The dot has to be a literal, because ``.`` is itself a wildcard in an Android path pattern
-    (``.*`` means "any sequence"). A literal dot is written ``\\.`` in the glob, and that spelling
-    travels through two unescaping steps on its way to the device: TOML in ``Cargo.toml``
-    (``\\\\`` -> ``\\``) and then aapt2 compiling the manifest attribute (``\\.`` -> ``.``). So the
-    manifest text needs a doubled backslash and the TOML text a doubled one again, which is what
-    ``manifest_pattern`` and the ``replace`` below build.
+    No backslash is used at all: the escaping layers between TOML, the manifest and the device
+    could not be proven on a phone. In an Android path pattern ``.*`` is "any sequence" and a lone
+    ``.`` is "any one character", so ``.*.ecproj`` matches every path that ends in a character
+    plus ``ecproj``. That is a hair wider than a literal dot and needs no escape.
     """
-    manifest_pattern = ".*\\\\." + ext
-    return manifest_pattern.replace("\\", "\\\\")
+    return ".*." + ext
 
 
 def _by_extension_data(exts):
@@ -488,6 +494,16 @@ def intent_filter_toml(app):
         filters.append(
             '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT"], data = [{0}] }}'.format(
                 _by_extension_data(exts)
+            )
+        )
+
+        # The same match for a content: URI that carries a type: a filter with no type does not
+        # match a typed URI, so declare the types a provider serves a project file as, next to the
+        # path pattern. No "*/*": that would list the app for every file on the phone.
+        filters.append(
+            '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT"], data = [{0}, {1}] }}'.format(
+                _by_extension_data(exts),
+                ", ".join('{{ mime_type = "{0}" }}'.format(m) for m in PROVIDER_PROJECT_MIMES),
             )
         )
 

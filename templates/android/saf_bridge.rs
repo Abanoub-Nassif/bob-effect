@@ -359,9 +359,13 @@ mod saf {
                     // SAFETY: AndroidApp retains this global Activity reference; as_cast_raw borrows it
                     // without taking ownership or attempting to delete the reference.
                     let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
-                    let value = env
-                        .call_method(&*activity, jni_str!("safExportDir"), jni_sig!("()Ljava/lang/String;"), &[])?
-                        .l()?;
+                    let value = match env.call_method(&*activity, jni_str!("safExportDir"), jni_sig!("()Ljava/lang/String;"), &[]) {
+                        Ok(val) => val.l()?,
+                        Err(e) => {
+                            env.exception_clear();
+                            return Err(e);
+                        }
+                    };
                     if value.is_null() {
                         return Ok(std::env::temp_dir());
                     }
@@ -385,18 +389,22 @@ mod saf {
                     let path_obj = JObject::from(env.new_string(path)?);
                     let name_obj = JObject::from(env.new_string(name)?);
                     let mime_obj = JObject::from(env.new_string(mime)?);
-                    let value = env
-                        .call_method(
-                            &*activity,
-                            jni_str!("safPublishExport"),
-                            jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
-                            &[
-                                JValue::Object(&path_obj),
-                                JValue::Object(&name_obj),
-                                JValue::Object(&mime_obj),
-                            ],
-                        )?
-                        .l()?;
+                    let value = match env.call_method(
+                        &*activity,
+                        jni_str!("safPublishExport"),
+                        jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+                        &[
+                            JValue::Object(&path_obj),
+                            JValue::Object(&name_obj),
+                            JValue::Object(&mime_obj),
+                        ],
+                    ) {
+                        Ok(val) => val.l()?,
+                        Err(e) => {
+                            env.exception_clear();
+                            return Err(e);
+                        }
+                    };
                     if value.is_null() {
                         return Ok(String::new());
                     }
@@ -414,9 +422,13 @@ mod saf {
                     // SAFETY: AndroidApp retains this global Activity reference; as_cast_raw borrows it
                     // without taking ownership or attempting to delete the reference.
                     let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
-                    let value = env
-                        .call_method(&*activity, jni_str!("safPollExport"), jni_sig!("()Ljava/lang/String;"), &[])?
-                        .l()?;
+                    let value = match env.call_method(&*activity, jni_str!("safPollExport"), jni_sig!("()Ljava/lang/String;"), &[]) {
+                        Ok(val) => val.l()?,
+                        Err(e) => {
+                            env.exception_clear();
+                            return Err(e);
+                        }
+                    };
                     if value.is_null() {
                         return Ok(String::new());
                     }

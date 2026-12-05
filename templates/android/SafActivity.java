@@ -654,7 +654,8 @@ public final class __CLASS__ extends NativeActivity {
         if (!src.isFile() || src.length() == 0) return "";
         final String type = (mimeType == null || mimeType.isEmpty()) ? "application/octet-stream" : mimeType;
         final String name = safeName(displayName);
-        final boolean image = type.startsWith("image/");
+        // Pictures, Movies and Music by type; anything else goes to Download/Bob Effect.
+        final int kind = type.startsWith("image/") ? 0 : type.startsWith("video/") ? 1 : type.startsWith("audio/") ? 2 : 3;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             // Android 9 and older have no scoped media collections: the public folder is written
@@ -664,19 +665,23 @@ public final class __CLASS__ extends NativeActivity {
         }
         io.execute(() -> {
             Uri target = null;
+            File written = null;
             try {
-                // Images belong to the Pictures collection and videos to Movies; MediaStore refuses
-                // an image inserted with a Movies relative path.
-                final String folder = (image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES) + "/Bob Effect";
+                final String root = kind == 0 ? Environment.DIRECTORY_PICTURES
+                        : kind == 1 ? Environment.DIRECTORY_MOVIES
+                        : kind == 2 ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_DOWNLOADS;
+                final String folder = root + "/Bob Effect";
+                String used = name;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentValues values = new ContentValues();
                     values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                     values.put(MediaStore.MediaColumns.MIME_TYPE, type);
                     values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
                     values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                    Uri collection = image
-                            ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                            : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                    Uri collection = kind == 0 ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            : kind == 1 ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            : kind == 2 ? MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                            : MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
                     target = getContentResolver().insert(collection, values);
                     if (target == null) throw new Exception("MediaStore refused the export " + name);
                     try (InputStream in = new FileInputStream(src);
@@ -686,28 +691,49 @@ public final class __CLASS__ extends NativeActivity {
                     }
                     values.clear();
                     values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                    getContentResolver().update(target, values, null, null);
+                    if (getContentResolver().update(target, values, null, null) <= 0) {
+                        throw new Exception("MediaStore did not finish the export " + name);
+                    }
+                    // MediaStore renames a clash ("name (1).mp4"); report the name it really used.
+                    try (Cursor cursor = getContentResolver().query(target, new String[] {MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) used = cursor.getString(0);
+                    } catch (Throwable ignored) { }
                 } else {
-                    File dir = new File(
-                            Environment.getExternalStoragePublicDirectory(image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES),
-                            "Bob Effect");
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(root), "Bob Effect");
                     if (!dir.mkdirs() && !dir.isDirectory()) throw new Exception("could not create " + dir);
+                    // Never overwrite: pick "name (1).ext", "name (2).ext" until the name is free.
+                    int dot = name.lastIndexOf('.');
+                    String stem = dot > 0 ? name.substring(0, dot) : name;
+                    String ext = dot > 0 ? name.substring(dot) : "";
+                    File file = new File(dir, name);
+                    for (int n = 1; file.exists() && n < 1000; n++) {
+                        file = new File(dir, stem + " (" + n + ")" + ext);
+                    }
+                    if (file.exists()) throw new Exception("no free file name for " + name + " in " + dir);
+                    used = file.getName();
+                    written = file;
                     try (InputStream in = new FileInputStream(src);
-                         OutputStream out = new FileOutputStream(new File(dir, name))) {
+                         OutputStream out = new FileOutputStream(file)) {
                         copyStream(in, out);
                     }
+                    // Android 9 has no automatic scan of a file written by path: tell the gallery.
+                    android.media.MediaScannerConnection.scanFile(
+                            this, new String[] {file.getAbsolutePath()}, new String[] {type}, null);
+                    written = null;
                 }
                 src.delete();
-                exportResults.offer("OK:" + folder + "/" + name);
+                exportResults.offer("OK:" + displayName + "\t" + folder + "/" + used);
             } catch (Throwable error) {
                 Log.e(TAG, "Could not publish the export " + name, error);
-                // A pending MediaStore row left behind is invisible to the user and never cleaned up.
+                // A pending MediaStore row (or a half-written file) left behind is never cleaned up.
                 if (target != null) {
                     try {
                         getContentResolver().delete(target, null, null);
                     } catch (Throwable ignored) { }
                 }
-                exportResults.offer("ERR:" + error);
+                if (written != null) written.delete();
+                // The file name leads, so the app can retry that file sooner.
+                exportResults.offer("ERR:" + displayName + "\t" + error);
             }
         });
         return "queued";
@@ -1424,6 +1450,12 @@ public final class __CLASS__ extends NativeActivity {
      */
     public void safRequestFolder(long id) {
         runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // Android 10+ does not let the app read a picked folder as a plain path, and
+                // all-files access is not requested. Say so instead of failing later.
+                enqueueError(id, "folder", "Opening a whole folder is not available on Android 10 and newer. Pick the files instead.");
+                return;
+            }
             try {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
@@ -1879,6 +1911,16 @@ public final class __CLASS__ extends NativeActivity {
     private static final int MAX_IMPORT_FILES = 24;
 
     private void copyUriToFile(Uri uri, File destination) throws Exception {
+        try {
+            copyUriToFileRaw(uri, destination);
+        } catch (Exception error) {
+            // A copy stopped by the size cap or a read error must not leave a truncated file behind.
+            destination.delete();
+            throw error;
+        }
+    }
+
+    private void copyUriToFileRaw(Uri uri, File destination) throws Exception {
         long declared = 0;
         try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {

@@ -1639,32 +1639,112 @@ fn export_dir() -> String {
 
 fn export_mime(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".mp4") {
-        "video/mp4"
-    } else if lower.ends_with(".webm") {
-        "video/webm"
-    } else if lower.ends_with(".gif") {
-        "image/gif"
-    } else if lower.ends_with(".png") {
-        "image/png"
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        "image/jpeg"
-    } else {
-        "application/octet-stream"
+    let ext = lower.rsplit('.').next().unwrap_or("");
+    match ext {
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "avi" => "video/x-msvideo",
+        "gif" => "image/gif",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "tif" | "tiff" => "image/tiff",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        // Anything else goes to Download/Bob Effect (the platform side decides by this type).
+        _ => "application/octet-stream",
     }
+}
+
+/// The id of the finished queue item whose single output file is `name` (None for a sequence).
+fn item_for_file(items: &[serde_json::Value], name: &str) -> Option<u64> {
+    items.iter().find_map(|item| {
+        let out = item.get("outputPath").and_then(|v| v.as_str())?;
+        if out.contains('#') || out.rsplit('/').next() != Some(name) {
+            return None;
+        }
+        item.get("id").and_then(|v| v.as_u64())
+    })
+}
+
+/// The files a finished queue item wrote. A plain output path is one file. A numbered sequence
+/// ("name_#####.png") is every file in that folder with the same prefix and suffix.
+fn finished_outputs(items: &[serde_json::Value], dir: &str) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<std::path::PathBuf> = Vec::new();
+    for item in items {
+        if item.get("statusLabel").and_then(|v| v.as_str()) != Some("Done") {
+            continue;
+        }
+        let Some(out) = item.get("outputPath").and_then(|v| v.as_str()) else { continue };
+        let path = std::path::PathBuf::from(out);
+        // Only ever publish from the app's own export folder.
+        if path.parent().and_then(|p| p.to_str()) != Some(dir) {
+            continue;
+        }
+        let Some(file) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        if let (Some(first), Some(last)) = (file.find('#'), file.rfind('#')) {
+            let prefix = &file[..first];
+            let suffix = &file[last + 1..];
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let candidate = entry.file_name().to_string_lossy().into_owned();
+                    if candidate.starts_with(prefix) && candidate.ends_with(suffix) {
+                        found.push(entry.path());
+                    }
+                }
+            }
+        } else {
+            found.push(path);
+        }
+    }
+    found
 }
 
 /// Publish every finished render that is still sitting in the app's own folder, once each. The
 /// platform copies it into the shared media collection on its own thread (a long MP4 must not
 /// freeze the frame loop) and drops the working copy; the answer is read back here on a later
 /// frame. A refusal is shown in the export page instead of failing silently.
-fn publish_exports(ctx: &egui::Context, rendering: bool) {
+fn publish_exports(ctx: &egui::Context, rendering: bool, items: &[serde_json::Value]) {
     // Read back whatever finished since the last frame.
-    if let Some(answer) = crate::export_bridge::poll() {
+    for _ in 0..64 {
+        let Some(answer) = crate::export_bridge::poll() else { break };
         if let Some(landed) = answer.strip_prefix("OK:") {
+            // "<source name>\t<folder>/<name>". The published item leaves the queue, so no row
+            // keeps pointing at the working copy that was just deleted.
+            let landed = match landed.split_once('\t') {
+                Some((source, shown)) => {
+                    ctx.data_mut(|d| {
+                        d.remove::<u32>(egui::Id::new(("nova-export-count", source.to_string())));
+                        d.insert_temp(egui::Id::new(("nova-export-busy", source.to_string())), f64::NEG_INFINITY);
+                        d.insert_temp(egui::Id::new(("nova-export-try", source.to_string())), f64::NEG_INFINITY);
+                    });
+                    let id_key = egui::Id::new(("nova-export-item", source.to_string()));
+                    if let Some(item_id) = ctx.data(|d| d.get_temp::<u64>(id_key)) {
+                        ctx.data_mut(|d| {
+                            let mut ids: Vec<u64> = d.get_temp(egui::Id::new("nova-export-remove")).unwrap_or_default();
+                            ids.push(item_id);
+                            d.insert_temp(egui::Id::new("nova-export-remove"), ids);
+                        });
+                    }
+                    shown
+                }
+                None => landed,
+            };
+            // A success never clears an earlier failure's banner; a new export (Add) does.
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-saved"), landed.to_string()));
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-error"), String::new()));
         } else if let Some(message) = answer.strip_prefix("ERR:") {
+            // The platform side puts the file name first ("<name>\t<message>"): let that file retry.
+            let message = match message.split_once('\t') {
+                Some((failed, rest)) => {
+                    let key = egui::Id::new(("nova-export-busy", failed.to_string()));
+                    ctx.data_mut(|d| d.insert_temp(key, f64::NEG_INFINITY));
+                    rest
+                }
+                None => message,
+            };
             let error = format!("Could not copy the render into the gallery: {message}");
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-error"), error));
         }
@@ -1673,13 +1753,10 @@ fn publish_exports(ctx: &egui::Context, rendering: bool) {
         return;
     }
     let dir = export_dir();
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return;
-    };
     let now = ctx.input(|i| i.time);
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(meta) = entry.metadata() else { continue };
+    let mut in_flight = false;
+    for path in finished_outputs(items, &dir) {
+        let Ok(meta) = std::fs::metadata(&path) else { continue };
         if !meta.is_file() || meta.len() == 0 {
             continue;
         }
@@ -1689,26 +1766,51 @@ fn publish_exports(ctx: &egui::Context, rendering: bool) {
         // One copy at a time per file, and no retry more often than every 30 seconds.
         let busy_key = egui::Id::new(("nova-export-busy", name.clone()));
         let try_key = egui::Id::new(("nova-export-try", name.clone()));
+        let count_key = egui::Id::new(("nova-export-count", name.clone()));
         let busy: f64 = ctx.data(|d| d.get_temp(busy_key)).unwrap_or(f64::NEG_INFINITY);
         if now - busy < 600.0 {
+            in_flight = true;
             continue;
         }
         let last: f64 = ctx.data(|d| d.get_temp(try_key)).unwrap_or(f64::NEG_INFINITY);
         if now - last < 30.0 {
             continue;
         }
+        // At most 3 attempts per file, then stop and say so. The file stays in the app's folder.
+        let attempts: u32 = ctx.data(|d| d.get_temp(count_key)).unwrap_or(0);
+        if attempts >= 3 {
+            if attempts == 3 {
+                ctx.data_mut(|d| d.insert_temp(count_key, 4u32));
+                let error = format!("Could not save {name} to the gallery after 3 tries. It is still inside the app.");
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-error"), error));
+            }
+            continue;
+        }
+        ctx.data_mut(|d| d.insert_temp(count_key, attempts + 1));
+        // Remember which queue item this file belongs to (single files only; a numbered
+        // sequence has many files for one item, so that item stays).
+        if let Some(item_id) = item_for_file(items, &name) {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new(("nova-export-item", name.clone())), item_id));
+        }
         ctx.data_mut(|d| d.insert_temp(try_key, now));
         let full = path.to_string_lossy().into_owned();
         match crate::export_bridge::publish(&full, &name, export_mime(&name)).as_deref() {
             Some("queued") => {
+                in_flight = true;
                 ctx.data_mut(|d| d.insert_temp(busy_key, now));
             }
             Some("denied") => {
+                // Asking for permission is not a failed copy: do not count it against the 3 tries.
+                ctx.data_mut(|d| d.insert_temp(count_key, attempts));
                 let error = "Bob Effect needs permission to save into the gallery on this Android version. Allow storage access and the export will retry.".to_string();
                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-error"), error));
             }
             _ => {}
         }
+    }
+    // Keep the page alive while a copy runs, so its OK or ERR answer is read even if nothing else repaints.
+    if in_flight {
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
     }
 }
 
@@ -1718,11 +1820,15 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let mut fmt: String = ctx.data(|d| d.get_temp::<String>(fmt_id)).unwrap_or_else(|| "h264".to_string());
     let list = app.session.execute("renderQueue.list", json!({})).ok();
     let rendering = list.as_ref().and_then(|v| v.get("rendering")).and_then(|b| b.as_bool()).unwrap_or(false);
-    publish_exports(&ctx, rendering);
+    let items = list.as_ref().and_then(|v| v.get("items")).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    publish_exports(&ctx, rendering, &items);
+    let published: Vec<u64> = ctx.data_mut(|d| d.remove_temp::<Vec<u64>>(egui::Id::new("nova-export-remove"))).unwrap_or_default();
+    if !published.is_empty() {
+        let _ = crate::menus::invoke(app, &ctx, "renderQueue.remove", json!({"items": published}));
+    }
     let publish_error: String = ctx.data(|d| d.get_temp(egui::Id::new("nova-export-error"))).unwrap_or_default();
     let publish_saved: String = ctx.data(|d| d.get_temp(egui::Id::new("nova-export-saved"))).unwrap_or_default();
     let progress = list.as_ref().and_then(|v| v.get("progress")).and_then(|x| x.as_f64()).unwrap_or(0.0);
-    let items = list.as_ref().and_then(|v| v.get("items")).and_then(|x| x.as_array()).cloned().unwrap_or_default();
     let comp_name = app.session.active_comp_id().and_then(|id| app.session.project.item(id).map(|i| i.name.clone())).unwrap_or_else(|| "This composition".to_string());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("nova-export"));
     child.set_clip_rect(body.intersect(ui.clip_rect()));
@@ -1820,6 +1926,7 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ui.add_space(20.0);
     });
     if do_add {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("nova-export-error"), String::new()));
         let dir = export_dir();
         let _ = std::fs::create_dir_all(&dir);
         let path = format!("{dir}/[compName].[fileExtension]");
