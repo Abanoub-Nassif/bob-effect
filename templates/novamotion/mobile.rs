@@ -281,10 +281,36 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
 }
 
 /// The Bob Effect mark: an accent rounded square with a white N.
-fn logo_mark(ui: &Ui, c: egui::Pos2, size: f32, p: &Pal) {
-    let r = Rect::from_center_size(c, vec2(size, size));
-    ui.painter().rect_filled(r, size * 0.28, p.accent);
-    ui.painter().text(c + vec2(0.0, -size * 0.02), Align2::CENTER_CENTER, "N", FontId::proportional(size * 0.62), Color32::WHITE);
+/// The app's own mark, embedded so the top bar and the home screen carry exactly the artwork the
+/// launcher icon is built from.
+const BOB_MARK_PNG: &[u8] = include_bytes!("bob-mark.png");
+
+fn bob_mark_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::new("nova-bob-mark-tex");
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return t;
+    }
+    let img = image::load_from_memory(BOB_MARK_PNG).expect("the app mark is a valid PNG");
+    let rgba = img.to_rgba8();
+    let ci = egui::ColorImage::from_rgba_unmultiplied(
+        [rgba.width() as usize, rgba.height() as usize],
+        rgba.as_raw(),
+    );
+    let tex = ctx.load_texture("nova-bob-mark", ci, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
+fn logo_mark(ui: &Ui, c: egui::Pos2, size: f32, _p: &Pal) {
+    let tex = bob_mark_texture(ui.ctx());
+    let w = size * (882.0 / 887.0);
+    let r = Rect::from_center_size(c, vec2(w, size));
+    ui.painter().image(
+        tex.id(),
+        r,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
 }
 
 /// A tab with an icon above its label (bottom bar on phones, side rail on tablets).

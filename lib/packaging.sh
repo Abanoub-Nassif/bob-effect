@@ -213,6 +213,16 @@ package_and_sign_apk() {
     fi
     echo "  -> Gradle JDK: $gradle_jdk"
 
+    # Bob Effect: the adaptive launcher background is the icon's own colour field (a soft gradient
+    # taken from the artwork) instead of one flat brand colour, so the glow behind the mark runs to
+    # the edges of whatever shape the launcher masks the icon into.
+    if [[ -f "$ROOT/assets/novamotion/icon-bg.png" && -d "$ANDROID_DIR/res" ]]; then
+        mkdir -p "$ANDROID_DIR/res/drawable-xxxhdpi"
+        cp -f "$ROOT/assets/novamotion/icon-bg.png" "$ANDROID_DIR/res/drawable-xxxhdpi/ic_launcher_background.png"
+        rm -f "$ANDROID_DIR/res/drawable/ic_launcher_background.xml"
+        echo "  -> launcher background: gradient from assets/novamotion/icon-bg.png"
+    fi
+
     local gradle_task gradle_variant final_apk
     if [[ "$MODE" == "release" ]]; then
         gradle_task="assembleRelease"
