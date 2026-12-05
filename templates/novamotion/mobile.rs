@@ -2003,7 +2003,7 @@ fn commands_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             .desired_width(sr.width() - 32.0),
     );
     // Name the field for screen readers and the touch tests: the hint alone does not label it.
-    te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, a11y("Search all commands")));
+    te.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, a11y("Search all commands")));
     ctx.data_mut(|d| d.insert_temp(qid, q.clone()));
     let all = crate::menus::menu_items(app);
     let total = all.len();
