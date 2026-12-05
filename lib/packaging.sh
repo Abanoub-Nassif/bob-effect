@@ -171,19 +171,21 @@ build_native_library() {
     done
     unset BINDGEN_EXTRA_CLANG_ARGS
 
-    # Fail closed on a stubbed 32-bit scripting engine: the user's own phone is armv7, and a
-    # library that links but carries no code would break expressions only there.
-    local a64_lib="$ANDROID_DIR/jniLibs/arm64-v8a/libboa_engine.so"
-    local v7_lib="$ANDROID_DIR/jniLibs/armeabi-v7a/libboa_engine.so"
-    if [[ -f "$a64_lib" && -f "$v7_lib" ]]; then
-        local s64 s7
-        s64=$(stat -c %s "$a64_lib")
-        s7=$(stat -c %s "$v7_lib")
-        echo "  -> libboa_engine.so: arm64 $s64 bytes, armv7 $s7 bytes"
-        if (( s7 * 2 < s64 )); then
-            fail "the 32-bit scripting engine is a stub ($s7 bytes against $s64 on arm64); expressions and scripts would break on armv7 phones. Fix the armv7 build or build arm64 only."
+    # boa ships a cdylib next to the rlib the app actually links. The cdylib is never loaded (the
+    # app never dlopens it), and on armv7 it is a 2.7 KB empty shell, which made an earlier check
+    # here cry stub. Drop it from the package and prove the engine is where it really runs: inside
+    # the app library itself, for every ABI that ships.
+    local abi app_lib refs
+    for abi in "${abis[@]}"; do
+        rm -f "$ANDROID_DIR/jniLibs/$abi/libboa_engine.so"
+        app_lib="$ANDROID_DIR/jniLibs/$abi/libeffectcraft_android.so"
+        [[ -f "$app_lib" ]] || fail "no app library was built for $abi"
+        refs="$(strings -a "$app_lib" | grep -c 'boa_engine-' || true)"
+        if (( refs < 20 )); then
+            fail "the JavaScript engine is not inside the $abi app library ($refs references to it); expressions would break on that ABI"
         fi
-    fi
+        echo "  -> $abi: app library $(( $(stat -c %s "$app_lib") / 1024 / 1024 )) MB, JavaScript engine inside it ($refs references)"
+    done
 
     # Bundle libc++_shared.so if needed
     local needs_libcxx
