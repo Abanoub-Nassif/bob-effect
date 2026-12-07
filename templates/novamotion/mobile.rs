@@ -1566,29 +1566,13 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let frac = if hi > lo { ((v - lo) / (hi - lo)) as f32 } else { 0.0 };
             big_slider(ui, id, rect, name, &shown, frac, p).map(|f| (lo + (f as f64) * (hi - lo)).clamp(lo, hi))
         };
-        // The 3D switch first: everything below it depends on it.
         {
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
-            ui.add_space(6.0);
-            if state_row(ui, "n3d", rect, "3D layer", if is_3d { "On" } else { "Off" }, is_3d, p) {
-                toggle_3d = Some(!is_3d);
-            }
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+            ui.add_space(4.0);
+            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "TRANSFORM", font(11.0), p.dim);
         }
         if pos.len() >= 2 {
             let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
-            if is_3d
-                && let Some(nz) = row(ui, "pz", "Z depth", format!("{z:.0}"), z, -cw, cw)
-            {
-                edits.push(("transform/position", json!([x, y, nz])));
-            }
-            if is_3d {
-                if let Some(nx) = row(ui, "rx", "X rotate", format!("{rot_x:.0}\u{b0}"), rot_x, -720.0, 720.0) {
-                    edits.push(("transform/rotationX", json!(nx)));
-                }
-                if let Some(ny) = row(ui, "ry", "Y rotate", format!("{rot_y:.0}\u{b0}"), rot_y, -720.0, 720.0) {
-                    edits.push(("transform/rotationY", json!(ny)));
-                }
-            }
             if let Some(nx) = row(ui, "px", "Position X", format!("{x:.0}"), x, 0.0, cw) {
                 edits.push(("transform/position", json!([nx, y, z])));
             }
@@ -1664,6 +1648,32 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                     key_toggle = Some(kf_props[i]);
                 }
                 x += pw + 6.0;
+            }
+        }
+        // The 3D layer card: the switch, and the properties a 3D layer gains. Under the
+        // transform rows, as the drawing has it.
+        {
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+            ui.add_space(10.0);
+            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "3D LAYER", font(11.0), p.dim);
+        }
+        {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
+            ui.add_space(6.0);
+            if state_row(ui, "n3d", rect, "3D layer", if is_3d { "On" } else { "Off" }, is_3d, p) {
+                toggle_3d = Some(!is_3d);
+            }
+        }
+        if is_3d && pos.len() >= 2 {
+            let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
+            if let Some(nz) = row(ui, "pz", "Z depth", format!("{z:.0}"), z, -cw, cw) {
+                edits.push(("transform/position", json!([x, y, nz])));
+            }
+            if let Some(nx) = row(ui, "rx", "X rotate", format!("{rot_x:.0}\u{b0}"), rot_x, -720.0, 720.0) {
+                edits.push(("transform/rotationX", json!(nx)));
+            }
+            if let Some(ny) = row(ui, "ry", "Y rotate", format!("{rot_y:.0}\u{b0}"), rot_y, -720.0, 720.0) {
+                edits.push(("transform/rotationY", json!(ny)));
             }
         }
     });
