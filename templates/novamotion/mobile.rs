@@ -3338,8 +3338,12 @@ mod nova_shell {
 
     /// Click only when the control is there: a tablet has no tab bar and no Layers chip, and a
     /// test that insists on one would be testing the wrong layout.
+    fn has(h: &egui_kittest::Harness<'_, EffectcraftApp>, label: &str) -> bool {
+        h.query_all_by_label(&format!("nova:{label}")).next().is_some()
+    }
+
     fn click_if(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str) -> bool {
-        if h.query_by_label(&format!("nova:{label}")).is_some() {
+        if has(h, label) {
             click(h, label);
             true
         } else {
@@ -3347,9 +3351,49 @@ mod nova_shell {
         }
     }
 
+    /// Tap a labelled control. The same label can be on screen twice (a tool sits on the bar and
+    /// in the tool sheet); the sheet is drawn last, so the last match is the one on top.
     fn click(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str) {
-        h.get_by_label(&format!("nova:{label}")).click();
+        let full = format!("nova:{label}");
+        let at = {
+            let node = match h.query_all_by_label(&full).last() {
+                Some(n) => n,
+                None => panic!(
+                    "no node {full} - page {} panel {} sheet {} tool_sheet {} status {:?}",
+                    current_page(),
+                    PANEL_OPEN.load(Ordering::Relaxed),
+                    SHEET.load(Ordering::Relaxed),
+                    TOOL_SHEET.load(Ordering::Relaxed),
+                    h.state().ui.status
+                ),
+            };
+            let c = node.rect().center();
+            node.click();
+            c
+        };
+        eprintln!("   click {full} at {at:?}");
         h.run_steps(3);
+    }
+
+    /// Tap something deep in a scrolling panel: tap, and if the tap did not take (the row was
+    /// still under the timeline or the bar), scroll a little and tap again.
+    fn click_until(
+        h: &mut egui_kittest::Harness<'_, EffectcraftApp>,
+        label: &str,
+        scroll_at: egui::Pos2,
+        done: impl Fn(&EffectcraftApp) -> bool,
+    ) {
+        for _ in 0..10 {
+            if has(h, label) {
+                click(h, label);
+                if done(h.state()) {
+                    return;
+                }
+            }
+            scroll(h, scroll_at, -70.0, 2);
+            h.run_steps(8);
+        }
+        panic!("{label} never took effect; status {:?}", h.state().ui.status);
     }
 
     /// Drag the pointer the way a finger does, through the same synthetic queue the control
@@ -3392,7 +3436,10 @@ mod nova_shell {
             // Scroll where the row lives: the home column is centred, so a fixed x would miss it
             // on a tablet.
             let (cx, cy) = {
-                let r = h.get_by_label(label).rect();
+                let r = match h.query_all_by_label(label).last() {
+                    Some(n) => n.rect(),
+                    None => panic!("no node {label} to scroll to"),
+                };
                 (r.center().x, r.center().y)
             };
             if cy > band.0 && cy < band.1 {
@@ -3416,10 +3463,17 @@ mod nova_shell {
         hz.run_steps(4);
         shot(&mut hz, &format!("{tag}-home"));
         for l in ["New project", "Open project", "New composition", "Settings"] {
-            assert!(hz.query_by_label(&format!("nova:{l}")).is_some(), "home button missing: {l}");
+            assert!(has(&hz, l), "home button missing: {l}");
         }
+        let settings_nodes = hz.query_all_by_label("nova:Settings").count();
         click(&mut hz, "Settings");
-        assert_eq!(current_page(), P_SETTINGS);
+        eprintln!(
+            "[{tag}] settings: {settings_nodes} node(s), page {} start_screen {} status {:?}",
+            current_page(),
+            hz.state().ui.start_screen,
+            hz.state().ui.status
+        );
+        assert_eq!(current_page(), P_SETTINGS, "{tag}: the gear did not open Settings; status {:?}", hz.state().ui.status);
         shot(&mut hz, &format!("{tag}-settings-home"));
         click(&mut hz, "< Back");
         hz.state_mut().ui.start_screen = false;
@@ -3440,7 +3494,7 @@ mod nova_shell {
         assert!(sheet_open());
         shot(&mut hz, &format!("{tag}-add"));
         for l in ["3D object (cube, sphere, ...)", "Text", "Solid (colour layer)", "Null object", "Footage (video, image, audio)", "New composition"] {
-            assert!(hz.query_by_label(&format!("nova:{l}")).is_some(), "add item missing: {l}");
+            assert!(has(&hz, l), "add item missing: {l}");
         }
         click(&mut hz, "Text");
         hz.state_mut().dialog = None;
@@ -3463,7 +3517,7 @@ mod nova_shell {
         click(&mut hz, "Back to categories");
         click(&mut hz, "Media");
         shot(&mut hz, &format!("{tag}-media"));
-        assert!(hz.query_by_label("nova:Import media").is_some(), "import card missing");
+        assert!(has(&hz, "Import media"), "import card missing");
         // The Properties panel is a tab on a phone and the inspector column on a tablet, so
         // the tabs inside it only exist where the tab does.
         if click_if(&mut hz, "Properties") {
@@ -3471,7 +3525,7 @@ mod nova_shell {
             assert!(!hz.state().session.state.selected_layers.is_empty(), "no layer selected in Properties");
             click(&mut hz, "Effect controls");
             shot(&mut hz, &format!("{tag}-edit-fx"));
-            assert!(hz.query_by_label("nova:fx").is_some(), "Effect controls did not list the applied effect");
+            assert!(has(&hz, "fx"), "Effect controls did not list the applied effect");
             click(&mut hz, "Text");
             assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text tab did not open");
             shot(&mut hz, &format!("{tag}-edit-text"));
@@ -3484,7 +3538,15 @@ mod nova_shell {
         assert_eq!(FULL_TL.load(Ordering::Relaxed), 0, "Simple did not close the full timeline");
         hz.state_mut().ui.status.clear();
         click_if(&mut hz, "Layers");
-        assert!(hz.query_by_label("nova:Split").is_some(), "Split button missing, page {}", current_page());
+        assert!(has(&hz, "Split"), "Split button missing, page {}", current_page());
+        // Duplicate and Delete act on the selection, and some of the taps above leave it empty.
+        if hz.state().session.state.selected_layers.is_empty() {
+            let pick = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone()));
+            if let Some(n) = pick {
+                click(&mut hz, &n);
+            }
+        }
+        assert!(!hz.state().session.state.selected_layers.is_empty(), "nothing is selected to duplicate");
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         click(&mut hz, "Duplicate");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0 + 1), "duplicate did not add a layer");
@@ -3732,12 +3794,12 @@ mod nova_shell {
         click(&mut hz, "Properties");
         click(&mut hz, "Properties");
         shot(&mut hz, "phone-portrait-3d-layer-off");
-        assert!(hz.query_by_label("nova:3D layer: Off").is_some(), "the Properties panel has no 3D switch");
-        // The 3D card sits under the transform rows now, so scroll it into reach first.
-        into_view(&mut hz, "nova:3D layer: Off", (200.0, 700.0));
-        click(&mut hz, "3D layer: Off");
-        let is_3d = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
-        assert!(is_3d, "the 3D switch did not make the layer 3D");
+        assert!(has(&hz, "3D layer: Off"), "the Properties panel has no 3D switch");
+        // The 3D card sits under the transform rows, at the bottom of a scrolling panel.
+        into_view(&mut hz, "nova:3D layer: Off", (200.0, 620.0));
+        let is_3d = |a: &EffectcraftApp| a.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
+        click_until(&mut hz, "3D layer: Off", pos2(200.0, 420.0), is_3d);
+        assert!(is_3d(hz.state()), "the 3D switch did not make the layer 3D; status {:?}", hz.state().ui.status);
         hz.run_steps(2);
         shot(&mut hz, "phone-portrait-3d-layer-on");
         fn z_of(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, lid: u64) -> f64 {

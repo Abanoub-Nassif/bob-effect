@@ -2,7 +2,7 @@ name: Screens and tests
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   screens:
     runs-on: ubuntu-latest
@@ -37,8 +37,26 @@ jobs:
           NOVA_SHOTS: ${{ github.workspace }}/shots
           WGPU_BACKEND: vulkan
         run: cargo test -p effectcraft-ui-egui --lib nova_shell -- --test-threads=1 --nocapture
+      # The screens go to a branch, not an artifact: artifact storage is shared with the
+      # account's other repos and its quota is full, which would also fail a green run.
+      - name: Keep the screenshots on the shots branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd "${{ github.workspace }}/shots" || exit 0
+          rm -rf .git
+          git init -q -b shots
+          git config user.name "screens"
+          git config user.email "screens@users.noreply.github.com"
+          git add -A
+          git -c commit.gpgsign=false commit -q -m "screens ${{ github.sha }} run ${{ github.run_id }}"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" shots
+
+      # Best effort only: the account's artifact quota is full, so this must not fail a green run.
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: screens
           path: shots/
