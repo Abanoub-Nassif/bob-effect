@@ -802,11 +802,11 @@ fn tab_bar(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
 
 /// The draggable panel sheet under the timeline on a portrait phone.
 fn layers_sheet(app: &mut EffectcraftApp, ui: &mut Ui, area: Rect, page: u8, p: &Pal, base_h: f32) {
-    let max_h = (area.height() - 140.0).max(120.0);
+    // The sheet stays inside the band the shell reserves under the tool row, so a panel never
+    // covers the tools. A long page (More has nine rows) lays itself out to fit the height it
+    // gets instead of spilling over the controls.
+    let max_h = base_h.max(120.0);
     let stored = SHEET_H.load(Ordering::Relaxed) as f32;
-    // More is a list of nine rows: give it the room to show them instead of spilling them over
-    // the tool row and the nav bar, where they would eat taps meant for something else.
-    let base_h = if page == P_MORE { (area.height() * 0.55).clamp(200.0, 420.0) } else { base_h };
     let h = (if stored > 0.0 { stored } else { base_h }).clamp(120.0, max_h);
     let sheet = Rect::from_min_max(pos2(area.min.x, area.max.y - h), area.max);
     ui.painter().rect_filled(sheet, 18.0, p.bar);
@@ -3717,9 +3717,6 @@ mod nova_shell {
         if current_page() >= P_SETTINGS {
             click(&mut hz, "< Back");
         }
-        // The More sheet is tall enough to cover a phone's tool row, so the + is only tappable
-        // from a short panel.
-        click_if(&mut hz, "Layers");
         click(&mut hz, "+");
         click(&mut hz, "3D object (cube, sphere, ...)");
         assert!(!sheet_open());
