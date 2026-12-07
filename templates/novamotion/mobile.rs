@@ -758,8 +758,10 @@ fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: 
     inspector(app, ui, right, p);
     timeline_block(app, ui, tl, p, true);
     if PANEL_OPEN.load(Ordering::Relaxed) == 1 && page >= P_EFFECTS {
-        let sheet_h = (main.height() * 0.72).clamp(180.0, (main.height() - 120.0).max(180.0));
-        let sheet = Rect::from_min_max(pos2(center.min.x, main.max.y - sheet_h), pos2(center.max.x, main.max.y));
+        // The sheet stops above the tool pill: opening a panel must not take the tools away.
+        let pill_top = main.max.y - 66.0;
+        let sheet_h = (main.height() * 0.72).clamp(180.0, (pill_top - main.min.y - 8.0).max(120.0));
+        let sheet = Rect::from_min_max(pos2(center.min.x, pill_top - sheet_h), pos2(center.max.x, pill_top));
         panel_sheet(app, ui, sheet, page, p);
     }
 }
@@ -916,9 +918,13 @@ fn tool_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ("Orbit", Some(Tool::Orbit), Ic::Orbit),
         ("More tools", None, Ic::More),
     ];
+    // A short rail (landscape with the panel open) squeezes the steps rather than dropping the
+    // last entries: More tools has to stay reachable or Pen, Type and Shape are gone.
+    let step = 52.0_f32.min((r.height() - 4.0) / items.len() as f32).max(22.0);
+    let btn = step.min(48.0);
     for (i, (label, tool, ic)) in items.iter().enumerate() {
-        let rr = Rect::from_center_size(pos2(r.center().x, r.min.y + 30.0 + i as f32 * 52.0), vec2(48.0, 48.0));
-        if rr.max.y > r.max.y - 4.0 {
+        let rr = Rect::from_center_size(pos2(r.center().x, r.min.y + 2.0 + step * (i as f32 + 0.5)), vec2(48.0, btn));
+        if rr.max.y > r.max.y + 2.0 {
             break;
         }
         match tool {
