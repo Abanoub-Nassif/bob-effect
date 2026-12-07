@@ -692,8 +692,9 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     timeline_block(app, ui, tl, p, false);
     bottom_bar(app, ui, bar, page, p);
     if PANEL_OPEN.load(Ordering::Relaxed) == 1 && page >= P_LAYERS {
-        let sheet_h = (area.height() * 0.55).clamp(160.0, (area.height() - 120.0).max(160.0));
-        let sheet = Rect::from_min_max(pos2(area.min.x, area.max.y - sheet_h), area.max);
+        // The panel opens over the preview, not over the timeline: an effect can be adjusted
+        // while the playhead keeps scrubbing.
+        let sheet = Rect::from_min_max(area.min, pos2(area.max.x, top.max.y - 4.0));
         panel_sheet(app, ui, sheet, page, p);
     }
 }
