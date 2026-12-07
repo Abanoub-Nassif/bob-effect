@@ -1454,10 +1454,14 @@ fn get_f(app: &mut EffectcraftApp, lid: u64, path: &str) -> Option<Vec<f64>> {
 
 fn set_f(app: &mut EffectcraftApp, lid: u64, path: &str, val: serde_json::Value) {
     // One undo step per drag: consecutive writes of the same property merge.
-    if let Err(e) = app.session.execute("prop.set", json!({"layer": lid, "path": path, "value": val, "merge": format!("nova-{path}")})) {
+    if let Err(e) = app.session.execute("prop.set", json!({"layer": lid, "path": path, "value": val, "merge": format!("nova-{path}-{}", DRAG_SEQ.load(Ordering::Relaxed))})) {
         app.ui.status = e.to_string();
     }
 }
+/// Bumped when a slider drag starts: the engine folds consecutive edits that share a merge key
+/// with no time window, so the key names the drag and two drags stay two undo steps.
+static DRAG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn big_slider(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, frac: f32, p: &Pal) -> Option<f32> {
     ui.painter().rect_filled(r, 14.0, p.card);
     ui.painter().text(pos2(r.min.x + 14.0, r.min.y + 10.0), Align2::LEFT_TOP, name, font(13.5), p.text);
@@ -1477,6 +1481,9 @@ fn big_slider(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, frac: f32
     // value alone, and a downward drag is left to the panel's scroll area.
     let key = egui::Id::new(("nova-slider-armed", id));
     let armed: bool = ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false));
+    if resp.drag_started() {
+        DRAG_SEQ.fetch_add(1, Ordering::Relaxed);
+    }
     if resp.dragged() {
         let d = resp.drag_delta();
         let sideways = armed || (d.x.abs() > 2.0 && d.x.abs() > d.y.abs() * 1.5);
