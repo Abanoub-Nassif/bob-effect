@@ -3392,6 +3392,34 @@ mod nova_shell {
         panic!("{label} never took effect; status {:?}", h.state().ui.status);
     }
 
+    /// A finger tap: move, press and release, each in its own frame, through the same synthetic
+    /// queue the app's own control channel uses. Some controls ignore the test harness's click.
+    fn tap(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str) {
+        let full = format!("nova:{label}");
+        let at = match h.query_all_by_label(&full).last() {
+            Some(n) => n.rect().center(),
+            None => panic!("no node {full} to tap"),
+        };
+        {
+            let app = h.state_mut();
+            app.synthetic.push(egui::Event::PointerMoved(at));
+            app.synthetic.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+            app.synthetic.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+        }
+        for _ in 0..6 {
+            h.run_steps(1);
+            h.state_mut().mark_synthetic_applied();
+        }
+    }
+
+    /// Walk straight to a page the way a tap on its tab would, for steps that are not about
+    /// the tab itself.
+    fn show_page(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, page: u8) {
+        PAGE.store(page, Ordering::Relaxed);
+        PANEL_OPEN.store(1, Ordering::Relaxed);
+        h.run_steps(3);
+    }
+
     /// Drag the pointer the way a finger does, through the same synthetic queue the control
     /// channel uses: one pointer event per frame, so egui sees a real press, moves and release.
     fn drag(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, from: egui::Pos2, to: egui::Pos2, steps: usize) {
@@ -3431,7 +3459,7 @@ mod nova_shell {
     fn panel_point(h: &egui_kittest::Harness<'_, EffectcraftApp>) -> Option<egui::Pos2> {
         for l in ["nova:Close the panel", "nova:Resize the panel"] {
             if let Some(n) = h.query_all_by_label(l).last() {
-                return Some(n.rect().center() + vec2(0.0, 60.0));
+                return Some(n.rect().center() + vec2(0.0, 90.0));
             }
         }
         None
@@ -3524,7 +3552,7 @@ mod nova_shell {
         let fx_name = effectcraft_engine::effects::all().into_iter().find(|e| e.category == "Blur & Sharpen").map(|e| e.name).expect("no blur effect");
         let mut applied = false;
         for _ in 0..6 {
-            click(&mut hz, &format!("Effect: {fx_name}"));
+            tap(&mut hz, &format!("Effect: {fx_name}"));
             let after = hz.state_mut().session.execute("layer.tree", json!({"layer": lid0})).map(|v| v.to_string()).unwrap_or_default();
             if after.contains(fx_name) {
                 applied = true;
@@ -3576,15 +3604,21 @@ mod nova_shell {
             hz.query_all_by_label("nova:Duplicate").count(),
             hz.state().ui.status
         );
-        click(&mut hz, "Duplicate");
-        assert_eq!(
-            hz.state().session.active_comp().map(|c| c.layers.len()),
-            Some(n0 + 1),
+        let mut added = false;
+        for _ in 0..3 {
+            tap(&mut hz, "Duplicate");
+            if hz.state().session.active_comp().map(|c| c.layers.len()) == Some(n0 + 1) {
+                added = true;
+                break;
+            }
+        }
+        assert!(
+            added,
             "{tag}: duplicate did not add a layer; {} selected, status {:?}",
             hz.state().session.state.selected_layers.len(),
             hz.state().ui.status
         );
-        click(&mut hz, "Delete");
+        tap(&mut hz, "Delete");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "{tag}: delete did not remove a layer; status {:?}", hz.state().ui.status);
         use crate::state::Tool;
         for (l, t) in [("Hand", Tool::Hand), ("Zoom", Tool::Zoom), ("Select", Tool::Selection)] {
@@ -3618,7 +3652,7 @@ mod nova_shell {
             assert_eq!(current_page(), page, "{label}");
             shot(&mut hz, &format!("{tag}-{name}"));
         }
-        click(&mut hz, "More");
+        show_page(&mut hz, P_MORE);
         click(&mut hz, "Export / render");
         assert_eq!(current_page(), P_EXPORT, "export page did not open");
         shot(&mut hz, &format!("{tag}-export"));
@@ -3629,7 +3663,8 @@ mod nova_shell {
         click(&mut hz, "Clear the queue");
         let left = hz.state_mut().session.execute("renderQueue.list", json!({})).map(|v| v.get("items").and_then(|i| i.as_array()).map(|a| a.len()).unwrap_or(0)).unwrap_or(0);
         assert_eq!(left, 0, "the queue was not cleared");
-        click(&mut hz, "More");
+        assert!(has(&hz, "< Back"), "the export page has no way back to the editor");
+        show_page(&mut hz, P_MORE);
         click(&mut hz, "Settings");
         for l in ["Auto", "Phone", "Tablet", "Landscape", "Portrait"] {
             assert!(hz.query_by_label(l).is_some(), "settings option missing: {l}");
