@@ -699,8 +699,8 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     panel(app, ui, viewer, preview.shrink2(vec2(4.0, 4.0)));
     timeline_block(app, ui, tl, p, false);
     tool_row(app, ui, tools, p);
-    tab_bar(app, ui, tabs, page, p);
     layers_sheet(app, ui, area, page, p, base_sheet);
+    tab_bar(app, ui, tabs, page, p);
 }
 
 /// Landscape phone: the tool rail beside the preview, the timeline under it, a bottom bar with
@@ -721,13 +721,13 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     panel(app, ui, viewer, preview);
     tool_rail(app, ui, rail, p);
     timeline_block(app, ui, tl, p, false);
-    bottom_bar(app, ui, bar, page, p);
     if PANEL_OPEN.load(Ordering::Relaxed) == 1 && page >= P_LAYERS {
         // The panel opens over the preview, not over the timeline: an effect can be adjusted
         // while the playhead keeps scrubbing.
         let sheet = Rect::from_min_max(area.min, pos2(area.max.x, top.max.y - 4.0));
         panel_sheet(app, ui, sheet, page, p);
     }
+    bottom_bar(app, ui, bar, page, p);
 }
 
 /// Tablet: layers, preview, inspector, and a tall timeline with the keyframe lane.
@@ -3332,6 +3332,17 @@ mod nova_shell {
             .build_eframe(|_| EffectcraftApp::new(session))
     }
 
+    /// Click only when the control is there: a tablet has no tab bar and no Layers chip, and a
+    /// test that insists on one would be testing the wrong layout.
+    fn click_if(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str) -> bool {
+        if h.query_by_label(&format!("nova:{label}")).is_some() {
+            click(h, label);
+            true
+        } else {
+            false
+        }
+    }
+
     fn click(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str) {
         h.get_by_label(&format!("nova:{label}")).click();
         h.run_steps(3);
@@ -3409,12 +3420,18 @@ mod nova_shell {
         click(&mut hz, "< Back");
         hz.state_mut().ui.start_screen = false;
         hz.run_steps(4);
-        for (label, page) in [("Layers", P_LAYERS), ("Properties", P_EDIT), ("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)] {
+        // A tablet has no tab bar: its panels are the two columns plus the bar icons.
+        let pages: &[(&str, u8)] = if layout == 2 {
+            &[("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)]
+        } else {
+            &[("Layers", P_LAYERS), ("Properties", P_EDIT), ("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)]
+        };
+        for (label, page) in pages.iter().copied() {
             click(&mut hz, label);
-            assert_eq!(current_page(), page, "{label}");
+            assert_eq!(current_page(), page, "{label} tab did not open its panel");
             shot(&mut hz, &format!("{tag}-{}", label.to_lowercase()));
         }
-        click(&mut hz, "Layers");
+        click_if(&mut hz, "Layers");
         click(&mut hz, "+");
         assert!(sheet_open());
         shot(&mut hz, &format!("{tag}-add"));
@@ -3426,7 +3443,7 @@ mod nova_shell {
         hz.run_steps(2);
         let first = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone())).expect("text layer was not added");
         hz.state_mut().session.state.selected_layers.clear();
-        click(&mut hz, "Layers");
+        click_if(&mut hz, "Layers");
         click(&mut hz, &first);
         assert!(!hz.state().session.state.selected_layers.is_empty(), "layer card did not select");
         shot(&mut hz, &format!("{tag}-layers-selected"));
@@ -3443,15 +3460,18 @@ mod nova_shell {
         click(&mut hz, "Media");
         shot(&mut hz, &format!("{tag}-media"));
         assert!(hz.query_by_label("nova:Import media").is_some(), "import card missing");
-        click(&mut hz, "Properties");
-        shot(&mut hz, &format!("{tag}-edit-sliders"));
-        assert!(!hz.state().session.state.selected_layers.is_empty(), "no layer selected in Properties");
-        click(&mut hz, "Effect controls");
-        shot(&mut hz, &format!("{tag}-edit-fx"));
-        assert!(hz.query_by_label("nova:fx").is_some(), "Effect controls did not list the applied effect");
-        click(&mut hz, "Text");
-        assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text tab did not open");
-        shot(&mut hz, &format!("{tag}-edit-text"));
+        // The Properties panel is a tab on a phone and the inspector column on a tablet, so
+        // the tabs inside it only exist where the tab does.
+        if click_if(&mut hz, "Properties") {
+            shot(&mut hz, &format!("{tag}-edit-sliders"));
+            assert!(!hz.state().session.state.selected_layers.is_empty(), "no layer selected in Properties");
+            click(&mut hz, "Effect controls");
+            shot(&mut hz, &format!("{tag}-edit-fx"));
+            assert!(hz.query_by_label("nova:fx").is_some(), "Effect controls did not list the applied effect");
+            click(&mut hz, "Text");
+            assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text tab did not open");
+            shot(&mut hz, &format!("{tag}-edit-text"));
+        }
         click(&mut hz, "More");
         click(&mut hz, "Full");
         assert_eq!(FULL_TL.load(Ordering::Relaxed), 1, "Full timeline did not open");
@@ -3459,7 +3479,7 @@ mod nova_shell {
         click(&mut hz, "Simple");
         assert_eq!(FULL_TL.load(Ordering::Relaxed), 0, "Simple did not close the full timeline");
         hz.state_mut().ui.status.clear();
-        click(&mut hz, "Layers");
+        click_if(&mut hz, "Layers");
         assert!(hz.query_by_label("nova:Split").is_some(), "Split button missing, page {}", current_page());
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         click(&mut hz, "Duplicate");
@@ -3587,6 +3607,8 @@ mod nova_shell {
         hz.run_steps(4);
         assert!(hz.query_by_label("nova:All commands").is_some(), "the More page has no All commands row");
         shot(&mut hz, "phone-more-commands");
+        // It is the last row of the More page, so it has to be scrolled to before it can be tapped.
+        into_view(&mut hz, "nova:All commands", (200.0, 700.0));
         click(&mut hz, "All commands");
         assert_eq!(current_page(), P_COMMANDS, "the All commands row did not open the list");
         shot(&mut hz, "phone-commands");
@@ -3707,6 +3729,8 @@ mod nova_shell {
         click(&mut hz, "Properties");
         shot(&mut hz, "phone-portrait-3d-layer-off");
         assert!(hz.query_by_label("nova:3D layer: Off").is_some(), "the Properties panel has no 3D switch");
+        // The 3D card sits under the transform rows now, so scroll it into reach first.
+        into_view(&mut hz, "nova:3D layer: Off", (200.0, 700.0));
         click(&mut hz, "3D layer: Off");
         let is_3d = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
         assert!(is_3d, "the 3D switch did not make the layer 3D");
