@@ -1023,6 +1023,37 @@ fn layers_column(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
+/// A number the way the drawing has it: a small card with the name and the value, changed by
+/// dragging sideways (the same gesture as the sliders, no keyboard needed).
+fn num_box(ui: &mut Ui, id: &str, r: Rect, label: &str, v: Option<f64>, step: f64, p: &Pal) -> Option<f64> {
+    let resp = ui.interact(r, egui::Id::new(("nova-num", id)), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, true, a11y(&format!("{label} value"))));
+    ui.painter().rect_filled(r, 12.0, if resp.hovered() { p.card.gamma_multiply(1.3) } else { p.card });
+    ui.painter().text(pos2(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, label, font(11.0), p.dim);
+    let shown = v.map(|x| format!("{x:.0}")).unwrap_or_else(|| "-".to_string());
+    ui.painter().text(pos2(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, shown, font(13.0), p.text);
+    match (v, resp.dragged()) {
+        (Some(v), true) => Some(v + resp.drag_delta().x as f64 * step),
+        _ => None,
+    }
+}
+
+/// A layer's source size in pixels, when it has one (footage, a precomp, a solid).
+fn source_size(app: &EffectcraftApp, l: &effectcraft_engine::project::Layer) -> Option<(f64, f64)> {
+    use effectcraft_engine::project::{ItemKind, LayerSource};
+    let id = match &l.source {
+        LayerSource::Footage { item } | LayerSource::Comp { item } | LayerSource::Solid { item } => *item,
+        _ => return None,
+    };
+    let it = app.session.project.item(id)?;
+    match &it.kind {
+        ItemKind::Footage(f) => Some((f.width as f64, f.height as f64)),
+        ItemKind::Comp(c) => Some((c.width as f64, c.height as f64)),
+        ItemKind::Solid(s) => Some((s.width as f64, s.height as f64)),
+        _ => None,
+    }
+}
+
 /// The tablet's right column: the selected layer and its properties.
 fn inspector(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     ui.painter().rect_filled(r, 0.0, p.bar);
@@ -1036,7 +1067,54 @@ fn inspector(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     ui.painter().text(pos2(r.min.x + 16.0, r.min.y + 18.0), Align2::LEFT_TOP, fit_text(&name, r.width() - 32.0, 14.0), font(14.0), p.text);
     ui.painter().text(pos2(r.min.x + 16.0, r.min.y + 38.0), Align2::LEFT_TOP, meta, font(11.0), p.dim);
     ui.painter().line_segment([pos2(r.min.x + 12.0, r.min.y + head_h - 4.0), pos2(r.max.x - 12.0, r.min.y + head_h - 4.0)], egui::Stroke::new(1.0, p.line));
-    property_sliders(app, ui, Rect::from_min_max(pos2(r.min.x, r.min.y + head_h), r.max), p);
+    let mut body = Rect::from_min_max(pos2(r.min.x, r.min.y + head_h), r.max);
+    if let Some(lid) = picked {
+        let src = app.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id == lid)).and_then(|l| source_size(app, l));
+        let pos = get_f(app, lid.0, "transform/position").unwrap_or_default();
+        let scale = get_f(app, lid.0, "transform/scale").unwrap_or_default();
+        if pos.len() >= 2 && scale.len() >= 2 {
+            let (x, y) = (pos[0], pos[1]);
+            let (sx, sy) = (scale[0], scale[1]);
+            let (w, h) = match src {
+                Some((sw, sh)) => (Some(sw * sx / 100.0), Some(sh * sy / 100.0)),
+                None => (None, None),
+            };
+            let cap = Rect::from_min_size(body.min, vec2(body.width(), 24.0));
+            ui.painter().text(pos2(cap.min.x + 16.0, cap.max.y - 6.0), Align2::LEFT_BOTTOM, "TRANSFORM", font(11.0), p.dim);
+            let grid = Rect::from_min_size(pos2(body.min.x + 12.0, cap.max.y), vec2(body.width() - 24.0, 104.0));
+            let cw = (grid.width() - 8.0) / 2.0;
+            let mut edit: Option<(&'static str, serde_json::Value)> = None;
+            let cells = [("X", x, 1.0), ("Y", y, 1.0), ("W", w.unwrap_or(0.0), 2.0), ("H", h.unwrap_or(0.0), 2.0)];
+            for (i, (label, v, step)) in cells.iter().enumerate() {
+                let cell = Rect::from_min_size(
+                    pos2(grid.min.x + (i % 2) as f32 * (cw + 8.0), grid.min.y + (i / 2) as f32 * 56.0),
+                    vec2(cw, 48.0),
+                );
+                let shown = if i >= 2 && src.is_none() { None } else { Some(*v) };
+                if let Some(nv) = num_box(ui, &format!("t{i}"), cell, label, shown, *step, p) {
+                    match i {
+                        0 => edit = Some(("transform/position", json!([nv, y, pos.get(2).copied().unwrap_or(0.0)]))),
+                        1 => edit = Some(("transform/position", json!([x, nv, pos.get(2).copied().unwrap_or(0.0)]))),
+                        2 => {
+                            if let Some((sw, _)) = src {
+                                edit = Some(("transform/scale", json!([(nv / sw * 100.0).max(1.0), sy, scale.get(2).copied().unwrap_or(100.0)])));
+                            }
+                        }
+                        _ => {
+                            if let Some((_, sh)) = src {
+                                edit = Some(("transform/scale", json!([sx, (nv / sh * 100.0).max(1.0), scale.get(2).copied().unwrap_or(100.0)])));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some((path, val)) = edit {
+                set_f(app, lid.0, path, val);
+            }
+            body = Rect::from_min_max(pos2(body.min.x, grid.max.y + 6.0), body.max);
+        }
+    }
+    property_sliders(app, ui, body, p);
 }
 
 /// The timeline with its play bar on top.
