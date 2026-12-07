@@ -1625,12 +1625,12 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         let sw_keys = ["solo", "lock", "shy", "motionBlur", "adjustment", "guide"];
         let sw_labels: Vec<String> = sw_names.iter().map(|n| (*n).to_string()).collect();
         for line in wrap_rows(&sw_labels, w) {
-            let (rr, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
             ui.add_space(4.0);
             let mut x = rr.min.x;
             for &i in &line {
                 let pw = pill_w(sw_names[i]);
-                let pr = Rect::from_min_size(pos2(x, rr.min.y), vec2(pw, 34.0));
+                let pr = Rect::from_min_size(pos2(x, rr.min.y), vec2(pw, 48.0));
                 if tap(ui, &format!("sw{}", sw_keys[i]), pr, sw_names[i], sw_vals[i], p, 12.5) {
                     switch_toggle = Some((sw_keys[i], !sw_vals[i]));
                 }
@@ -1654,12 +1654,12 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         let kf_props = ["position", "scale", "rotation", "opacity"];
         let kf_labels: Vec<String> = kf_names.iter().map(|n| (*n).to_string()).collect();
         for line in wrap_rows(&kf_labels, w) {
-            let (rr, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
             ui.add_space(4.0);
             let mut x = rr.min.x;
             for &i in &line {
                 let pw = pill_w(kf_names[i]);
-                let pr = Rect::from_min_size(pos2(x, rr.min.y), vec2(pw, 34.0));
+                let pr = Rect::from_min_size(pos2(x, rr.min.y), vec2(pw, 48.0));
                 if tap(ui, &format!("kf{}", kf_props[i]), pr, kf_names[i], false, p, 12.0) {
                     key_toggle = Some(kf_props[i]);
                 }
@@ -2711,7 +2711,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             ui.painter().text(pos2(sr.min.x + 2.0, sr.center().y), Align2::LEFT_CENTER, if wide { "RECENT PROJECTS" } else { "RECENT" }, font(11.0), p.dim);
             let mut see_all = SEE_ALL_R.load(Ordering::Relaxed) == 1;
             if !recents.is_empty() {
-                let see_r = Rect::from_min_size(pos2(sr.max.x - 80.0, sr.min.y), vec2(80.0, 28.0));
+                let see_r = Rect::from_min_size(pos2(sr.max.x - 88.0, sr.center().y - 24.0), vec2(88.0, 48.0));
                 let lr = ui.interact(see_r, egui::Id::new(("nova", "see-recent")), Sense::click());
                 lr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("See all")));
                 ui.painter().text(pos2(see_r.max.x, see_r.center().y), Align2::RIGHT_CENTER, if see_all { "Show less" } else { "See all" }, font(11.5), p.accent);
@@ -2755,7 +2755,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             let cols = if wide { 4 } else { 2 };
             let mut all = SEE_ALL_T.load(Ordering::Relaxed) == 1;
             if !templates.is_empty() {
-                let all_r = Rect::from_min_size(pos2(tr.max.x - 80.0, tr.min.y), vec2(80.0, 28.0));
+                let all_r = Rect::from_min_size(pos2(tr.max.x - 88.0, tr.center().y - 24.0), vec2(88.0, 48.0));
                 let lr = ui.interact(all_r, egui::Id::new(("nova", "see-tpl")), Sense::click());
                 lr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("All templates")));
                 let shown = if all { format!("Show {cols}") } else { format!("All {}", templates.len()) };
@@ -2848,16 +2848,25 @@ fn page_frame<R>(ui: &mut Ui, body: Rect, p: &Pal, title: &str, add: impl FnOnce
     });
 }
 
-fn choice(ui: &mut Ui, label: &str, opts: &[&str], cur: u8) -> Option<u8> {
+/// One settings group: a card with the label on its own line and the choices under it, at 48dp.
+fn choice(ui: &mut Ui, label: &str, opts: &[&str], cur: u8, p: &Pal) -> Option<u8> {
     let mut out = None;
-    ui.label(egui::RichText::new(label).strong());
-    ui.horizontal_wrapped(|ui| {
-        for (i, o) in opts.iter().enumerate() {
-            if ui.add(egui::Button::new(*o).selected(cur as usize == i).min_size(vec2(96.0, 48.0))).clicked() {
-                out = Some(i as u8);
-            }
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(w, 104.0), Sense::hover());
+    ui.painter().rect_filled(r, 16.0, p.card);
+    ui.painter().text(pos2(r.min.x + 16.0, r.min.y + 12.0), Align2::LEFT_TOP, label, font(13.0), p.text);
+    let n = opts.len().max(1) as f32;
+    let gap = 6.0;
+    let bw = ((r.width() - 32.0 - gap * (n - 1.0)) / n).clamp(56.0, 120.0);
+    let mut x = r.min.x + 16.0;
+    for (i, o) in opts.iter().enumerate() {
+        let br = Rect::from_min_size(pos2(x, r.max.y - 58.0), vec2(bw, 48.0));
+        if tap(ui, &format!("choice-{label}-{i}"), br, o, cur as usize == i, p, 12.5) {
+            out = Some(i as u8);
         }
-    });
+        x += bw + gap;
+    }
+    ui.painter().line_segment([pos2(r.min.x + 16.0, r.max.y + 6.0), pos2(r.max.x - 16.0, r.max.y + 6.0)], egui::Stroke::new(1.0, p.line));
     ui.add_space(14.0);
     out
 }
@@ -2912,7 +2921,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
 fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let _ = app;
     page_frame(ui, body, p, "Settings", |ui| {
-        if let Some(v) = choice(ui, "Layout", &["Auto", "Phone", "Tablet", "Desktop"], LAYOUT.load(Ordering::Relaxed)) {
+        if let Some(v) = choice(ui, "Layout", &["Auto", "Phone", "Tablet", "Desktop"], LAYOUT.load(Ordering::Relaxed), p) {
             LAYOUT.store(v, Ordering::Relaxed);
         }
         // Stored: 0 auto, 1 landscape, 2 portrait. Shown in the order the design uses.
@@ -2921,7 +2930,7 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             2 => 1,
             _ => 0,
         };
-        if let Some(v) = choice(ui, "Screen rotation", &["Auto", "Portrait", "Landscape"], cur) {
+        if let Some(v) = choice(ui, "Screen rotation", &["Auto", "Portrait", "Landscape"], cur, p) {
             set_orientation_choice(match v {
                 1 => 2,
                 2 => 1,
@@ -2929,11 +2938,11 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             });
         }
         let keep = KEEP_PLACE.load(Ordering::Relaxed) == 1;
-        if let Some(v) = choice(ui, "Keep my place when the screen turns", &["On", "Off"], if keep { 0 } else { 1 }) {
+        if let Some(v) = choice(ui, "Keep my place when the screen turns", &["On", "Off"], if keep { 0 } else { 1 }, p) {
             KEEP_PLACE.store(if v == 0 { 1 } else { 0 }, Ordering::Relaxed);
         }
         let lock = LOCK_BTN.load(Ordering::Relaxed) == 1;
-        if let Some(v) = choice(ui, "Lock button in the editor", &["On", "Off"], if lock { 0 } else { 1 }) {
+        if let Some(v) = choice(ui, "Lock button in the editor", &["On", "Off"], if lock { 0 } else { 1 }, p) {
             LOCK_BTN.store(if v == 0 { 1 } else { 0 }, Ordering::Relaxed);
         }
         ui.label("Screen rotation: Auto follows the phone. Portrait and Landscape hold the app that way up; the lock button in the editor does the same in one tap.");
