@@ -1172,10 +1172,18 @@ fn pill(ui: &mut Ui, id: &str, r: Rect, label: &str, p: &Pal) -> bool {
 
 /// Layers tab: one touch card per layer; tap to select.
 fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
-    let rows: Vec<(effectcraft_engine::project::LayerId, String, f64, f64)> = app
+    let rows: Vec<(effectcraft_engine::project::LayerId, String, f64, f64, (u8, u8, u8), &'static str)> = app
         .session
         .active_comp()
-        .map(|c| c.layers.iter().map(|l| (l.id, l.name.clone(), l.in_point.seconds(), l.out_point.seconds())).collect())
+        .map(|c| {
+            c.layers
+                .iter()
+                .map(|l| {
+                    let (hue, kind) = layer_look(l);
+                    (l.id, l.name.clone(), l.in_point.seconds(), l.out_point.seconds(), hue, kind)
+                })
+                .collect()
+        })
         .unwrap_or_default();
     let selected = app.session.state.selected_layers.clone();
     let mut pick = None;
@@ -1186,17 +1194,16 @@ fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             ui.add_space(20.0);
             ui.label("No layers yet. Tap + to add one.");
         }
-        for (i, (id, name, a, b)) in rows.iter().enumerate() {
+        for (i, (id, name, a, b, hue, kind)) in rows.iter().enumerate() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::hover());
             let on = selected.contains(id);
             let resp = ui.interact(rect, egui::Id::new(("nova-layer", i)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(name)));
             ui.painter().rect_filled(rect, 14.0, if on { p.accent.gamma_multiply(0.25) } else { p.card });
-            let hues = [Color32::from_rgb(75, 127, 224), Color32::from_rgb(255, 130, 100), Color32::from_rgb(138, 92, 255), Color32::from_rgb(63, 212, 160)];
             let th = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(48.0, 38.0));
-            ui.painter().rect_filled(th, 9.0, hues[i % hues.len()]);
+            ui.painter().rect_filled(th, 9.0, Color32::from_rgb(hue.0, hue.1, hue.2));
             ui.painter().text(pos2(th.max.x + 12.0, rect.center().y - 8.0), Align2::LEFT_CENTER, name, font(14.5), p.text);
-            ui.painter().text(pos2(th.max.x + 12.0, rect.center().y + 11.0), Align2::LEFT_CENTER, format!("{} - {}", clock(*a), clock(*b)), font(11.5), p.dim);
+            ui.painter().text(pos2(th.max.x + 12.0, rect.center().y + 11.0), Align2::LEFT_CENTER, format!("{kind} · {:.1} s", (b - a).max(0.0)), font(11.5), p.dim);
             if resp.clicked() {
                 pick = Some(*id);
             }
@@ -1210,12 +1217,34 @@ fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
 
 const CLIP_HUES: [(u8, u8, u8); 5] = [(75, 127, 224), (255, 130, 100), (138, 92, 255), (63, 212, 160), (216, 160, 63)];
 
+/// The colour and the word the drawing gives each kind of layer: adjustment blue, shape
+/// orange, light yellow, camera green, text pink.
+fn layer_look(l: &effectcraft_engine::project::Layer) -> ((u8, u8, u8), &'static str) {
+    use effectcraft_engine::project::LayerSource;
+    if l.switches.adjustment {
+        return ((95, 130, 230), "Adjustment");
+    }
+    match &l.source {
+        LayerSource::Shape => ((235, 150, 70), "Shape"),
+        LayerSource::Text => ((225, 110, 160), "Text"),
+        LayerSource::Light { .. } => ((235, 205, 90), "Light"),
+        LayerSource::Camera => ((80, 200, 140), "Camera"),
+        LayerSource::Null => ((150, 150, 160), "Null"),
+        LayerSource::Comp { .. } => ((140, 110, 235), "Comp"),
+        LayerSource::Solid { .. } => ((120, 130, 150), "Solid"),
+        _ => ((75, 127, 224), "Footage"),
+    }
+}
+
 /// A drawn, touch-friendly timeline: ruler, one coloured bar per layer, a white playhead, and
 /// the selected layer's keyframes on a tablet. Pinch the ruler to zoom, tap the chip to fit.
 fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, keyframes: bool) {
     let ctx = ui.ctx().clone();
-    let (dur, rows): (f64, Vec<(u64, String, f64, f64)>) = match app.session.active_comp() {
-        Some(c) => (c.duration.seconds().max(0.01), c.layers.iter().map(|l| (l.id.0, l.name.clone(), l.in_point.seconds(), l.out_point.seconds())).collect()),
+    let (dur, rows): (f64, Vec<(u64, String, f64, f64, (u8, u8, u8))>) = match app.session.active_comp() {
+        Some(c) => (
+            c.duration.seconds().max(0.01),
+            c.layers.iter().map(|l| (l.id.0, l.name.clone(), l.in_point.seconds(), l.out_point.seconds(), layer_look(l).0)).collect(),
+        ),
         None => return,
     };
     let now = app.session.time().seconds();
@@ -1277,13 +1306,12 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, keyfr
     ctx.data_mut(|d| d.insert_temp(skey, off));
     let clip = ui.painter().with_clip_rect(Rect::from_min_max(pos2(r.min.x + 2.0, area_top), pos2(r.max.x - 2.0, area_bot)));
     let mut hit: Vec<(Rect, u64)> = Vec::new();
-    for (i, (id, name, a, b)) in rows.iter().enumerate() {
+    for (i, (id, name, a, b, hue)) in rows.iter().enumerate() {
         let y = area_top + i as f32 * stride - off;
         if y + row_h < area_top - 1.0 || y > area_bot {
             continue;
         }
-        let (cr, cg, cb) = CLIP_HUES[i % CLIP_HUES.len()];
-        let col = Color32::from_rgb(cr, cg, cb);
+        let col = Color32::from_rgb(hue.0, hue.1, hue.2);
         let rect = Rect::from_min_max(pos2(tx(*a), y), pos2(tx(*b).max(tx(*a) + 6.0), y + row_h));
         clip.rect_filled(rect, 7.0, col);
         if selected.contains(id) {
@@ -1357,7 +1385,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, keyfr
                     // The engine clamps in and out against each other, but the drag still has to
                     // stay inside the comp: a trim never crosses the other edge, a move never
                     // leaves 0..duration.
-                    let (a, b) = rows.iter().find(|(id, _, _, _)| *id == drag_lid).map(|(_, _, a, b)| (*a, *b)).unwrap_or((0.0, dur));
+                    let (a, b) = rows.iter().find(|(id, _, _, _, _)| *id == drag_lid).map(|(_, _, a, b, _)| (*a, *b)).unwrap_or((0.0, dur));
                     let params = match mode.as_str() {
                         "move" => json!({"layers": [drag_lid], "delta": ((resp.drag_delta().x as f64) / ((x1 - x0) as f64) * view).clamp(-a, (dur - b).max(-a))}),
                         "in" => json!({"layers": [drag_lid], "in": t.clamp(0.0, (b - 0.02).max(0.0))}),
