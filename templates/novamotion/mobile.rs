@@ -536,7 +536,8 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     }
 
     let comp = app.session.active_comp();
-    let name = comp.map(|c| c.name.clone()).unwrap_or_else(|| "Untitled".to_string());
+    // A comp's name lives on the project item, not on the comp.
+    let name = app.session.active_comp_id().and_then(|id| app.session.project.item(id).map(|i| i.name.clone())).unwrap_or_else(|| "Untitled".to_string());
     let meta = comp.map(|c| format!("{} × {} · {:.1} s", c.width, c.height, c.duration.seconds())).unwrap_or_default();
     let mut left = bar.min.x + 4.0;
     if look == Look::Tablet {
