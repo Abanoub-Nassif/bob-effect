@@ -443,7 +443,12 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     let page = PAGE.load(Ordering::Relaxed);
     let at_home = app.ui.start_screen && page < P_SETTINGS;
 
-    if !at_home && page <= P_MORE {
+    if !at_home && page == P_EXPORT {
+        // The export queue is part of the editor: it keeps the editor's bar, so Back returns to
+        // the composition instead of leaving the user with no way out.
+        let body = editor_bar(app, ui, full, &p, look);
+        export_page(app, ui, body, &p);
+    } else if !at_home && page <= P_MORE {
         let body = editor_bar(app, ui, full, &p, look);
         editor(app, ui, body, page, &p, look);
     } else {
