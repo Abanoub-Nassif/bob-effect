@@ -49,15 +49,15 @@ From the current build. It has not been run on a real phone yet.
 
 ## Install
 
-The APK for the current build is not on the Releases page yet. The two releases there today are the earlier app described below.
+Download the APK from [Releases](../../releases/latest): **Bob Effect 0.26.0** (`BobEffect-0.26.0.apk`, about 209 MB, Android 9 or newer). Allow "install from this source" when Android asks, then install.
 
-When the current build is published it goes on the same [Releases](../../releases) page: download the APK, allow "install from this source" when Android asks, then install.
+Every build from now on is published on that same Releases page.
 
 ## What this repo contains
 
 - **The screenshots and the description above** are the current build, Bob Effect 0.26: package `com.bobeffect.app`, Android 9 or newer, `arm64-v8a` and `armeabi-v7a`, about 209 MB.
-- **The source code in this repository** is the earlier build: a Capacitor/JS video editor, package `app.bobmontag.editor`, and that is what both releases on the Releases page are. Its screenshots are still in `docs/screenshots/`.
-- The current app is developed in a separate repository; only its APKs will be published here.
+- **The source code in this repository** is the earlier build: a Capacitor/JS video editor, package `app.bobmontag.editor`, and that is what the two older releases (v0.1.0 and v0.5.1) on the Releases page are. Its screenshots are still in `docs/screenshots/`.
+- The current app is developed in a separate repository; only its APKs are published here, always on this repo's Releases page.
 
 So the code here does not build the app in the pictures.
 
