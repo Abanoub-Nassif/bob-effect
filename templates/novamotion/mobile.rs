@@ -1038,7 +1038,7 @@ fn layers_column(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
 /// dragging sideways (the same gesture as the sliders, no keyboard needed).
 fn num_box(ui: &mut Ui, id: &str, r: Rect, label: &str, v: Option<f64>, step: f64, p: &Pal) -> Option<f64> {
     let resp = ui.interact(r, egui::Id::new(("nova-num", id)), Sense::click_and_drag());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, true, a11y(&format!("{label} value"))));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("{label} value"))));
     ui.painter().rect_filled(r, 12.0, if resp.hovered() { p.card.gamma_multiply(1.3) } else { p.card });
     ui.painter().text(pos2(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, label, font(11.0), p.dim);
     let shown = v.map(|x| format!("{x:.0}")).unwrap_or_else(|| "-".to_string());
@@ -1336,7 +1336,7 @@ fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     if let Some((id, v)) = toggle {
         if let Err(e) = app.session.execute("layer.setSwitch", json!({"layers": [id.0], "switch": "video", "value": v})) {
-            app.ui.status = e;
+            app.ui.status = e.to_string();
         }
     }
 }
