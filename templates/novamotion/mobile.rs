@@ -3682,7 +3682,9 @@ mod nova_shell {
             if current_page() >= P_SETTINGS {
                 click(&mut hz, "< Back");
             }
-            click(&mut hz, "More");
+            // The chip is a toggle: tapping it while More is already showing would close the
+            // panel, and on a landscape phone the panel is the only place the page is drawn.
+            show_page(&mut hz, P_MORE);
             click(&mut hz, label);
             assert_eq!(current_page(), page, "{label}");
             shot(&mut hz, &format!("{tag}-{name}"));
@@ -3715,6 +3717,9 @@ mod nova_shell {
         if current_page() >= P_SETTINGS {
             click(&mut hz, "< Back");
         }
+        // The More sheet is tall enough to cover a phone's tool row, so the + is only tappable
+        // from a short panel.
+        click_if(&mut hz, "Layers");
         click(&mut hz, "+");
         click(&mut hz, "3D object (cube, sphere, ...)");
         assert!(!sheet_open());
