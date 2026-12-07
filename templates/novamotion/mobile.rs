@@ -732,7 +732,8 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     if PANEL_OPEN.load(Ordering::Relaxed) == 1 && page >= P_LAYERS {
         // The panel opens over the preview, not over the timeline: an effect can be adjusted
         // while the playhead keeps scrubbing.
-        let sheet = Rect::from_min_max(area.min, pos2(area.max.x, top.max.y - 4.0));
+        // Beside the rail, not over it: with a panel open the tools still have to be reachable.
+        let sheet = Rect::from_min_max(pos2(rail.max.x + 8.0, area.min.y), pos2(area.max.x, top.max.y - 4.0));
         panel_sheet(app, ui, sheet, page, p);
     }
     bottom_bar(app, ui, bar, page, p);
@@ -2611,6 +2612,11 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let publish_saved: String = ctx.data(|d| d.get_temp(egui::Id::new("nova-export-saved"))).unwrap_or_default();
     let progress = list.as_ref().and_then(|v| v.get("progress")).and_then(|x| x.as_f64()).unwrap_or(0.0);
     let comp_name = app.session.active_comp_id().and_then(|id| app.session.project.item(id).map(|i| i.name.clone())).unwrap_or_else(|| "This composition".to_string());
+    // A full page is drawn without the editor bar, so it carries its own way back.
+    let back = Rect::from_min_size(body.min + vec2(6.0, 4.0), vec2(88.0, 48.0));
+    if tap(ui, "back", back, "< Back", false, p, 14.0) {
+        PAGE.store(P_MORE, Ordering::Relaxed);
+    }
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("nova-export"));
     child.set_clip_rect(body.intersect(ui.clip_rect()));
     let mut do_add = false;
@@ -2618,6 +2624,7 @@ fn export_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let mut do_stop = false;
     let mut do_clear = false;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        ui.add_space(56.0);
         let w = (ui.available_width() - 28.0).min(720.0);
         let x = body.center().x - w / 2.0;
         let (hr, _) = ui.allocate_exact_size(vec2(w, 70.0), Sense::hover());
@@ -3704,7 +3711,11 @@ mod nova_shell {
         // "Auto" is on the page twice: the last one is the rotation row, under Layout.
         click(&mut hz, "Auto");
         assert_eq!(orientation_choice(), 0);
-        click(&mut hz, "Layers");
+        // Settings is a full page: it has no tab bar, so the way out is its own Back.
+        if current_page() >= P_SETTINGS {
+            click(&mut hz, "< Back");
+        }
+        click(&mut hz, "+");
         click(&mut hz, "3D object (cube, sphere, ...)");
         assert!(!sheet_open());
         assert!(hz.state().dialog.is_some(), "3D object dialog did not open");
