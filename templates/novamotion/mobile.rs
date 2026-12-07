@@ -615,8 +615,29 @@ fn note_turn(body: Rect) {
     }
 }
 
+/// The layer and the playhead the user last had, kept across an activity recreate. Statics
+/// survive a recreate; the session does not, so the editor restores them on the way back in.
+static SAVED_SEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SAVED_T: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn editor(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal, look: Look) {
     note_turn(body);
+    if KEEP_PLACE.load(Ordering::Relaxed) == 1 {
+        let saved = SAVED_SEL.load(Ordering::Relaxed);
+        let fresh = app.session.state.selected_layers.is_empty() && app.session.time().seconds() == 0.0;
+        let exists = app.session.active_comp().map(|c| c.layers.iter().any(|l| l.id.0 == saved)).unwrap_or(false);
+        if saved != 0 && fresh && exists {
+            app.session.state.selected_layers = vec![effectcraft_engine::project::LayerId(saved)];
+            let at = f64::from_bits(SAVED_T.load(Ordering::Relaxed));
+            if at > 0.0 {
+                app.session.set_time(effectcraft_time::Tick::from_seconds_f64(at));
+            }
+        }
+        if let Some(l) = app.session.state.selected_layers.first() {
+            SAVED_SEL.store(l.0, Ordering::Relaxed);
+        }
+        SAVED_T.store(app.session.time().seconds().to_bits(), Ordering::Relaxed);
+    }
     if FULL_TL.load(Ordering::Relaxed) == 1 {
         ui.painter().rect_filled(body, 0.0, p.bg);
         let head = Rect::from_min_size(body.min, vec2(body.width(), 52.0));
