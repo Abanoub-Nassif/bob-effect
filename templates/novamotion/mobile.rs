@@ -2668,10 +2668,10 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                 }
                 let half = (w - 10.0) / 2.0;
                 let (r2, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
-                if card_row(ui, "file.open", Rect::from_min_size(pos2(r2.min.x, r2.min.y + 10.0), vec2(half, 52.0)), "Open project", "Open", "", Ic::Open, false, p) {
+                if card_row(ui, "file.open", Rect::from_min_size(pos2(r2.min.x, r2.min.y + 6.0), vec2(half, 56.0)), "Open project", "Open", "Saved project", Ic::Open, false, p) {
                     act = Some(("file.open", json!({})));
                 }
-                if card_row(ui, "app.newComp", Rect::from_min_size(pos2(r2.min.x + half + 10.0, r2.min.y + 10.0), vec2(half, 52.0)), "New composition", "New comp", "", Ic::Comp, false, p) {
+                if card_row(ui, "app.newComp", Rect::from_min_size(pos2(r2.min.x + half + 10.0, r2.min.y + 6.0), vec2(half, 56.0)), "New composition", "New comp", "Size · length", Ic::Comp, false, p) {
                     act = Some(("app.newComp", json!({})));
                 }
             }
@@ -2679,7 +2679,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
 
             // RECENT PROJECTS
             let (sr, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
-            ui.painter().text(pos2(sr.min.x + 2.0, sr.center().y), Align2::LEFT_CENTER, "RECENT", font(11.0), p.dim);
+            ui.painter().text(pos2(sr.min.x + 2.0, sr.center().y), Align2::LEFT_CENTER, if wide { "RECENT PROJECTS" } else { "RECENT" }, font(11.0), p.dim);
             let mut see_all = SEE_ALL_R.load(Ordering::Relaxed) == 1;
             if !recents.is_empty() {
                 let see_r = Rect::from_min_size(pos2(sr.max.x - 80.0, sr.min.y), vec2(80.0, 28.0));
@@ -2710,7 +2710,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                         let th = Rect::from_min_size(cr.min + vec2(10.0, 9.0), vec2(40.0, 40.0));
                         ui.painter().rect_filled(th, 10.0, hues[(e.index as usize) % hues.len()]);
                         ui.painter().text(pos2(th.max.x + 10.0, cr.center().y - 8.0), Align2::LEFT_CENTER, fit_text(&e.name, cw - 74.0, 13.0), font(13.0), p.text);
-                        let hint = if e.exists { e.folder.as_str() } else { "Missing file" };
+                        let hint = if e.exists { e.folder.as_str() } else { "File not found" };
                         ui.painter().text(pos2(th.max.x + 10.0, cr.center().y + 10.0), Align2::LEFT_CENTER, fit_text(hint, cw - 74.0, 10.5), font(10.5), p.dim);
                         if resp.clicked() {
                             act = Some(("file.open", json!({"path": e.path})));
@@ -2722,7 +2722,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
 
             // START FROM A TEMPLATE
             let (tr, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
-            ui.painter().text(pos2(tr.min.x + 2.0, tr.center().y), Align2::LEFT_CENTER, "START FROM A TEMPLATE", font(11.0), p.dim);
+            ui.painter().text(pos2(tr.min.x + 2.0, tr.center().y), Align2::LEFT_CENTER, if wide { "START FROM A TEMPLATE" } else { "TEMPLATES" }, font(11.0), p.dim);
             let cols = if wide { 4 } else { 2 };
             let mut all = SEE_ALL_T.load(Ordering::Relaxed) == 1;
             if !templates.is_empty() {
@@ -2738,7 +2738,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             }
             let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
             let th = (cw * 9.0 / 16.0).clamp(70.0, 190.0);
-            let rows_n = if all { templates.len().div_ceil(cols) } else { 2 };
+            let rows_n = if all { templates.len().div_ceil(cols) } else if wide { 2 } else { 3 };
             let lines: Vec<&[effectcraft_engine::templates::TemplateInfo]> = templates.chunks(cols).take(rows_n.max(1)).collect();
             for (li, line) in lines.iter().enumerate() {
                 let (rr, _) = ui.allocate_exact_size(vec2(w, th + 52.0), Sense::hover());
