@@ -793,6 +793,9 @@ fn tab_bar(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
 fn layers_sheet(app: &mut EffectcraftApp, ui: &mut Ui, area: Rect, page: u8, p: &Pal, base_h: f32) {
     let max_h = (area.height() - 140.0).max(120.0);
     let stored = SHEET_H.load(Ordering::Relaxed) as f32;
+    // More is a list of nine rows: give it the room to show them instead of spilling them over
+    // the tool row and the nav bar, where they would eat taps meant for something else.
+    let base_h = if page == P_MORE { (area.height() * 0.55).clamp(200.0, 420.0) } else { base_h };
     let h = (if stored > 0.0 { stored } else { base_h }).clamp(120.0, max_h);
     let sheet = Rect::from_min_max(pos2(area.min.x, area.max.y - h), area.max);
     ui.painter().rect_filled(sheet, 18.0, p.bar);
@@ -3025,8 +3028,9 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("About", "@about", "Credits and licenses", Ic::About, "@about"),
         ("All commands", "@commands", "Every menu command", Ic::Effects, "@commands"),
     ];
-    let step = if two { 54.0 } else { ((body.height() - 28.0) / rows.len() as f32).clamp(44.0, 76.0) };
-    let rh = if two { 46.0 } else { (step - 10.0).max(38.0) };
+    let per_col = if two { (rows.len() as f32 / 2.0).ceil() } else { rows.len() as f32 };
+    let step = ((body.height() - 16.0) / per_col).clamp(30.0, 76.0);
+    let rh = (step - 8.0).max(24.0);
     for (i, (label, _k, hint, ic, cmd)) in rows.into_iter().enumerate() {
         let (cx, cy) = if two { (x0 + (i % 2) as f32 * (w + 12.0), y0 + (i / 2) as f32 * step) } else { (x0, y0 + i as f32 * step) };
         let r = Rect::from_min_size(pos2(cx, cy), vec2(w, rh));
