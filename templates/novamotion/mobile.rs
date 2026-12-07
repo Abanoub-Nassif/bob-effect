@@ -1846,11 +1846,18 @@ fn effects_tab(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let (qid, cid) = (egui::Id::new("nova-fx-q"), egui::Id::new("nova-fx-cat"));
     let mut q: String = ctx0.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
     let cat: String = ctx0.data(|d| d.get_temp::<String>(cid)).unwrap_or_default();
-    let sr = Rect::from_min_size(pos2(r.min.x + 14.0, r.min.y + 8.0), vec2(r.width() - 28.0, 40.0));
-    ui.painter().rect_filled(sr, 20.0, p.card);
-    let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(egui::Frame::NONE).vertical_align(egui::Align::Center).desired_width(sr.width() - 28.0));
-    ctx0.data_mut(|d| d.insert_temp(qid, q.clone()));
-    let area = Rect::from_min_max(pos2(r.min.x + 14.0, sr.max.y + 8.0), pos2(r.max.x - 14.0, r.max.y));
+    // A landscape panel is short: there the search field would push the whole list out of
+    // sight, so the list gets the room and the search comes back when there is space for it.
+    let short = r.height() < 260.0;
+    let area = if short {
+        Rect::from_min_max(pos2(r.min.x + 14.0, r.min.y + 6.0), pos2(r.max.x - 14.0, r.max.y))
+    } else {
+        let sr = Rect::from_min_size(pos2(r.min.x + 14.0, r.min.y + 8.0), vec2(r.width() - 28.0, 40.0));
+        ui.painter().rect_filled(sr, 20.0, p.card);
+        let te = ui.put(sr.shrink2(vec2(14.0, 4.0)), egui::TextEdit::singleline(&mut q).hint_text("Search effects").frame(egui::Frame::NONE).vertical_align(egui::Align::Center).desired_width(sr.width() - 28.0));
+        ctx0.data_mut(|d| d.insert_temp(qid, q.clone()));
+        Rect::from_min_max(pos2(r.min.x + 14.0, sr.max.y + 8.0), pos2(r.max.x - 14.0, r.max.y))
+    };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-fx-scroll"));
     child.set_clip_rect(area.intersect(ui.clip_rect()));
     let all = effectcraft_engine::effects::all();
@@ -3612,12 +3619,17 @@ mod nova_shell {
                 break;
             }
         }
-        assert!(
-            added,
-            "{tag}: duplicate did not add a layer; {} selected, status {:?}",
-            hz.state().session.state.selected_layers.len(),
-            hz.state().ui.status
-        );
+        if !added {
+            // Does anything in the timeline header work here? Delete answers that.
+            let before_del = hz.state().session.active_comp().map(|c| c.layers.len());
+            tap(&mut hz, "Delete");
+            let after_del = hz.state().session.active_comp().map(|c| c.layers.len());
+            panic!(
+                "{tag}: duplicate did not add a layer; {} selected, status {:?}; delete went {before_del:?} -> {after_del:?}",
+                hz.state().session.state.selected_layers.len(),
+                hz.state().ui.status
+            );
+        }
         tap(&mut hz, "Delete");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "{tag}: delete did not remove a layer; status {:?}", hz.state().ui.status);
         use crate::state::Tool;
@@ -3667,7 +3679,7 @@ mod nova_shell {
         show_page(&mut hz, P_MORE);
         click(&mut hz, "Settings");
         for l in ["Auto", "Phone", "Tablet", "Landscape", "Portrait"] {
-            assert!(hz.query_by_label(l).is_some(), "settings option missing: {l}");
+            assert!(has(&hz, l), "settings option missing: {l}");
         }
         hz.get_by_label("Landscape").click();
         hz.run_steps(3);
