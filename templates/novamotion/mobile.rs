@@ -3377,20 +3377,15 @@ mod nova_shell {
 
     /// Tap something deep in a scrolling panel: tap, and if the tap did not take (the row was
     /// still under the timeline or the bar), scroll a little and tap again.
-    fn click_until(
-        h: &mut egui_kittest::Harness<'_, EffectcraftApp>,
-        label: &str,
-        scroll_at: egui::Pos2,
-        done: impl Fn(&EffectcraftApp) -> bool,
-    ) {
+    fn click_until(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str, done: impl Fn(&EffectcraftApp) -> bool) {
         for _ in 0..10 {
-            if has(h, label) {
-                click(h, label);
-                if done(h.state()) {
-                    return;
-                }
+            let at = h.query_all_by_label(&format!("nova:{label}")).last().map(|n| n.rect().center());
+            let Some(at) = at else { break };
+            click(h, label);
+            if done(h.state()) {
+                return;
             }
-            scroll(h, scroll_at, -70.0, 2);
+            scroll(h, pos2(at.x, at.y.clamp(120.0, 700.0)), -70.0, 2);
             h.run_steps(8);
         }
         panic!("{label} never took effect; status {:?}", h.state().ui.status);
@@ -3446,7 +3441,9 @@ mod nova_shell {
                 return;
             }
             let dy = if cy > band.1 { -40.0 } else { 40.0 };
-            scroll(h, pos2(cx, (band.0 + band.1) * 0.5), dy, 2);
+            // Scroll on the row itself, kept inside the screen: a wheel over the preview or the
+            // timeline scrolls nothing, which is why a deep row never came into reach.
+            scroll(h, pos2(cx, cy.clamp(120.0, 700.0)), dy, 2);
             h.run_steps(20);
         }
         h.run_steps(20);
@@ -3501,7 +3498,10 @@ mod nova_shell {
         hz.run_steps(2);
         let first = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone())).expect("text layer was not added");
         hz.state_mut().session.state.selected_layers.clear();
-        click_if(&mut hz, "Layers");
+        // The panel is already showing the layer list here; tapping the chip again would close it.
+        if !has(&hz, &first) {
+            click_if(&mut hz, "Layers");
+        }
         click(&mut hz, &first);
         assert!(!hz.state().session.state.selected_layers.is_empty(), "layer card did not select");
         shot(&mut hz, &format!("{tag}-layers-selected"));
@@ -3548,10 +3548,22 @@ mod nova_shell {
         }
         assert!(!hz.state().session.state.selected_layers.is_empty(), "nothing is selected to duplicate");
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
+        eprintln!(
+            "[{tag}] duplicate: {n0} layers, {} selected, {} node(s), status {:?}",
+            hz.state().session.state.selected_layers.len(),
+            hz.query_all_by_label("nova:Duplicate").count(),
+            hz.state().ui.status
+        );
         click(&mut hz, "Duplicate");
-        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0 + 1), "duplicate did not add a layer");
+        assert_eq!(
+            hz.state().session.active_comp().map(|c| c.layers.len()),
+            Some(n0 + 1),
+            "{tag}: duplicate did not add a layer; {} selected, status {:?}",
+            hz.state().session.state.selected_layers.len(),
+            hz.state().ui.status
+        );
         click(&mut hz, "Delete");
-        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "delete did not remove a layer");
+        assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "{tag}: delete did not remove a layer; status {:?}", hz.state().ui.status);
         use crate::state::Tool;
         for (l, t) in [("Hand", Tool::Hand), ("Zoom", Tool::Zoom), ("Select", Tool::Selection)] {
             click(&mut hz, &format!("Tool: {l}"));
@@ -3576,6 +3588,9 @@ mod nova_shell {
         click(&mut hz, "Pause");
         assert!(!hz.state().playback.playing, "pause did not stop");
         for (label, page, name) in [("Settings", P_SETTINGS, "settings"), ("Updates", P_UPDATES, "updates2"), ("About", P_ABOUT, "about")] {
+            if current_page() != P_MORE {
+                click(&mut hz, "< Back");
+            }
             click(&mut hz, "More");
             click(&mut hz, label);
             assert_eq!(current_page(), page, "{label}");
@@ -3798,7 +3813,7 @@ mod nova_shell {
         // The 3D card sits under the transform rows, at the bottom of a scrolling panel.
         into_view(&mut hz, "nova:3D layer: Off", (200.0, 620.0));
         let is_3d = |a: &EffectcraftApp| a.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
-        click_until(&mut hz, "3D layer: Off", pos2(200.0, 420.0), is_3d);
+        click_until(&mut hz, "3D layer: Off", is_3d);
         assert!(is_3d(hz.state()), "the 3D switch did not make the layer 3D; status {:?}", hz.state().ui.status);
         hz.run_steps(2);
         shot(&mut hz, "phone-portrait-3d-layer-on");
