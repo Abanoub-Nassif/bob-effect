@@ -1265,25 +1265,27 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, keyfr
     if resp.drag_started()
         && let Some(pos) = resp.interact_pointer_pos()
     {
-        // A 48dp grab area around the playhead, and 48dp at each trim edge of a bar.
+        // What a drag grabs, in this order: in the ruler, the playhead (48dp around it) or a
+        // scrub; in the rows, the bar under the finger - its edge trims, its middle moves - and
+        // only where there is no bar does the playhead keep its 48dp grab. The edge zone is 30%
+        // of the bar, at least 8dp and at most 22dp, so a short bar still has a grabbable edge
+        // and still has a middle to move by, and the playhead never steals a bar's edge.
         let mut mode = "scrub".to_string();
         let mut lid = 0u64;
-        if (pos.x - px).abs() <= 24.0 {
+        let in_ruler = pos.y < area_top;
+        let over_bar = hit.iter().rev().find(|(rc, _)| rc.expand2(vec2(0.0, 4.0)).contains(pos)).map(|(rc, id)| (*rc, *id));
+        if let Some((rc, id)) = over_bar.filter(|_| !in_ruler) {
+            lid = id;
+            let ez = (rc.width() * 0.30).clamp(8.0, 22.0).min((rc.width() / 3.0).max(1.0));
+            mode = if (pos.x - rc.min.x).abs() <= ez {
+                "in".to_string()
+            } else if (rc.max.x - pos.x).abs() <= ez {
+                "out".to_string()
+            } else {
+                "move".to_string()
+            };
+        } else if (pos.x - px).abs() <= 24.0 {
             mode = "playhead".to_string();
-        } else {
-            for (rc, id) in hit.iter().rev() {
-                if rc.expand2(vec2(0.0, 4.0)).contains(pos) {
-                    lid = *id;
-                    mode = if rc.width() > 96.0 && (pos.x - rc.min.x).abs() < 24.0 {
-                        "in".to_string()
-                    } else if rc.width() > 96.0 && (rc.max.x - pos.x).abs() < 24.0 {
-                        "out".to_string()
-                    } else {
-                        "move".to_string()
-                    };
-                    break;
-                }
-            }
         }
         ctx.data_mut(|d| d.insert_temp(mode_key, (mode, lid)));
         if lid != 0 {
