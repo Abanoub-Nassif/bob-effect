@@ -3385,7 +3385,8 @@ mod nova_shell {
             if done(h.state()) {
                 return;
             }
-            scroll(h, pos2(at.x, at.y.clamp(120.0, 700.0)), -70.0, 2);
+            let at = panel_point(h).unwrap_or(pos2(at.x, at.y.clamp(120.0, 700.0)));
+            scroll(h, at, -70.0, 2);
             h.run_steps(8);
         }
         panic!("{label} never took effect; status {:?}", h.state().ui.status);
@@ -3425,6 +3426,17 @@ mod nova_shell {
         h.run_steps(2);
     }
 
+    /// A point inside the open panel sheet: a wheel anywhere else (the preview, the timeline)
+    /// scrolls nothing, which is why a row low in a short panel never came into reach.
+    fn panel_point(h: &egui_kittest::Harness<'_, EffectcraftApp>) -> Option<egui::Pos2> {
+        for l in ["nova:Close the panel", "nova:Resize the panel"] {
+            if let Some(n) = h.query_all_by_label(l).last() {
+                return Some(n.rect().center() + vec2(0.0, 60.0));
+            }
+        }
+        None
+    }
+
     /// Scroll the panel until the row's centre sits inside `band`, so a touch drag lands on it.
     fn into_view(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str, band: (f32, f32)) {
         for _ in 0..12 {
@@ -3441,9 +3453,8 @@ mod nova_shell {
                 return;
             }
             let dy = if cy > band.1 { -40.0 } else { 40.0 };
-            // Scroll on the row itself, kept inside the screen: a wheel over the preview or the
-            // timeline scrolls nothing, which is why a deep row never came into reach.
-            scroll(h, pos2(cx, cy.clamp(120.0, 700.0)), dy, 2);
+            let at = panel_point(h).unwrap_or(pos2(cx, cy.clamp(120.0, 700.0)));
+            scroll(h, at, dy, 2);
             h.run_steps(20);
         }
         h.run_steps(20);
@@ -3511,9 +3522,21 @@ mod nova_shell {
         shot(&mut hz, &format!("{tag}-fx-list"));
         let lid0 = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
         let fx_name = effectcraft_engine::effects::all().into_iter().find(|e| e.category == "Blur & Sharpen").map(|e| e.name).expect("no blur effect");
-        click(&mut hz, &format!("Effect: {fx_name}"));
-        let after = hz.state_mut().session.execute("layer.tree", json!({"layer": lid0})).map(|v| v.to_string()).unwrap_or_default();
-        assert!(after.contains(fx_name), "effect {fx_name} was not applied to the layer");
+        let mut applied = false;
+        for _ in 0..6 {
+            click(&mut hz, &format!("Effect: {fx_name}"));
+            let after = hz.state_mut().session.execute("layer.tree", json!({"layer": lid0})).map(|v| v.to_string()).unwrap_or_default();
+            if after.contains(fx_name) {
+                applied = true;
+                break;
+            }
+            // The list is longer than a short panel: scroll it and try the row again.
+            if let Some(at) = panel_point(&hz) {
+                scroll(&mut hz, at, -70.0, 2);
+                hz.run_steps(8);
+            }
+        }
+        assert!(applied, "{tag}: effect {fx_name} was not applied to the layer; status {:?}", hz.state().ui.status);
         click(&mut hz, "Back to categories");
         click(&mut hz, "Media");
         shot(&mut hz, &format!("{tag}-media"));
@@ -3539,13 +3562,12 @@ mod nova_shell {
         hz.state_mut().ui.status.clear();
         click_if(&mut hz, "Layers");
         assert!(has(&hz, "Split"), "Split button missing, page {}", current_page());
-        // Duplicate and Delete act on the selection, and some of the taps above leave it empty.
-        if hz.state().session.state.selected_layers.is_empty() {
-            let pick = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone()));
-            if let Some(n) = pick {
-                click(&mut hz, &n);
-            }
+        // Duplicate copies the selected effect first when one is selected, so tap the layer:
+        // that clears the property selection and makes the layer the target, as a finger would.
+        if !has(&hz, &first) {
+            click_if(&mut hz, "Layers");
         }
+        click(&mut hz, &first);
         assert!(!hz.state().session.state.selected_layers.is_empty(), "nothing is selected to duplicate");
         let n0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         eprintln!(
@@ -3588,7 +3610,7 @@ mod nova_shell {
         click(&mut hz, "Pause");
         assert!(!hz.state().playback.playing, "pause did not stop");
         for (label, page, name) in [("Settings", P_SETTINGS, "settings"), ("Updates", P_UPDATES, "updates2"), ("About", P_ABOUT, "about")] {
-            if current_page() != P_MORE {
+            if current_page() >= P_SETTINGS {
                 click(&mut hz, "< Back");
             }
             click(&mut hz, "More");
