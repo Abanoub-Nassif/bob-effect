@@ -539,6 +539,8 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     // A comp's name lives on the project item, not on the comp.
     let name = app.session.active_comp_id().and_then(|id| app.session.project.item(id).map(|i| i.name.clone())).unwrap_or_else(|| "Untitled".to_string());
     let meta = comp.map(|c| format!("{} × {} · {:.1} s", c.width, c.height, c.duration.seconds())).unwrap_or_default();
+    // Both forms are made here, while the session is only read: the bar later needs it mutably.
+    let meta_short = comp.map(|c| format!("{} × {}", c.width, c.height)).unwrap_or_default();
     let mut left = bar.min.x + 4.0;
     if look == Look::Tablet {
         logo_mark(ui, pos2(left + 17.0, bar.center().y), 30.0, p);
@@ -558,7 +560,7 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
         left += 48.0;
         let room = (right - left - 10.0).max(60.0);
         // Under a narrow bar the meta drops the length before it clips the size.
-        let meta = if room < 150.0 { comp.map(|c| format!("{} × {}", c.width, c.height)).unwrap_or_default() } else { meta };
+        let meta = if room < 150.0 { meta_short } else { meta };
         ui.painter().text(pos2(left, bar.center().y - 9.0), Align2::LEFT_CENTER, fit_text(&name, room, 17.0), font(17.0), p.text);
         ui.painter().text(pos2(left, bar.center().y + 10.0), Align2::LEFT_CENTER, fit_text(&meta, room, 11.0), font(11.0), p.dim);
     }
