@@ -442,6 +442,14 @@ fn run(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str) {
     }
 }
 
+/// Run a command with parameters. The timeline's own buttons name the selected layers, so a
+/// Project panel that happens to hold the focus cannot redirect them to a project item.
+fn run_with(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str, params: serde_json::Value) {
+    if let Err(e) = crate::menus::invoke(app, ctx, id, params) {
+        app.ui.status = e;
+    }
+}
+
 /// Draw the shell filling `full`.
 pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     let look = look_for(full);
@@ -1173,6 +1181,7 @@ fn tl_header(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         }
         rx -= 4.0;
     }
+    let picked: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
     for (id, label, ic, cmd) in [
         ("tl-del", "Delete", Ic::Trash, "edit.clear"),
         ("tl-dup", "Duplicate", Ic::Copy, "edit.duplicate"),
@@ -1180,7 +1189,8 @@ fn tl_header(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     ] {
         rx -= 48.0;
         if icon_btn(ui, id, Rect::from_min_size(pos2(rx, r.center().y - 24.0), vec2(48.0, 48.0)), label, ic, false, p) {
-            run(app, &ctx, cmd);
+            let params = if picked.is_empty() { json!({}) } else { json!({"layers": picked}) };
+            run_with(app, &ctx, cmd, params);
         }
     }
     let z = TL_ZOOM.load(Ordering::Relaxed);
@@ -3681,14 +3691,12 @@ mod nova_shell {
         for l in ["Auto", "Phone", "Tablet", "Landscape", "Portrait"] {
             assert!(has(&hz, l), "settings option missing: {l}");
         }
-        hz.get_by_label("Landscape").click();
-        hz.run_steps(3);
+        click(&mut hz, "Landscape");
         assert_eq!(orientation_choice(), 1);
-        hz.get_by_label("Portrait").click();
-        hz.run_steps(3);
+        click(&mut hz, "Portrait");
         assert_eq!(orientation_choice(), 2);
-        hz.get_by_label("Auto").click();
-        hz.run_steps(3);
+        // "Auto" is on the page twice: the last one is the rotation row, under Layout.
+        click(&mut hz, "Auto");
         assert_eq!(orientation_choice(), 0);
         click(&mut hz, "Layers");
         click(&mut hz, "3D object (cube, sphere, ...)");
