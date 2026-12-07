@@ -162,7 +162,7 @@ fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32
 enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
     Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
-    Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand,
+    Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -331,6 +331,14 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
             pt.line_segment([at(-0.2, -0.55), at(-0.2, -0.85)], st);
             pt.line_segment([at(0.2, -0.55), at(0.2, -0.85)], st);
             pt.line_segment([at(-0.2, -0.85), at(0.2, -0.85)], st);
+        }
+        Ic::Eye => {
+            pt.add(Shape::closed_line(poly(&[(-0.9, 0.0), (-0.45, -0.42), (0.0, -0.52), (0.45, -0.42), (0.9, 0.0), (0.45, 0.42), (0.0, 0.52), (-0.45, 0.42)]), st));
+            pt.add(Shape::circle_filled(at(0.0, 0.0), (s * 0.15).max(1.2), col));
+        }
+        Ic::EyeOff => {
+            pt.add(Shape::closed_line(poly(&[(-0.9, 0.0), (-0.45, -0.42), (0.0, -0.52), (0.45, -0.42), (0.9, 0.0), (0.45, 0.42), (0.0, 0.52), (-0.45, 0.42)]), st));
+            pt.line_segment([at(-0.8, 0.7), at(0.8, -0.7)], st);
         }
         Ic::Expand => {
             pt.add(Shape::line(poly(&[(-0.85, -0.25), (-0.85, -0.85), (-0.25, -0.85)]), st));
@@ -1274,7 +1282,7 @@ fn pill(ui: &mut Ui, id: &str, r: Rect, label: &str, p: &Pal) -> bool {
 
 /// Layers tab: one touch card per layer; tap to select.
 fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
-    let rows: Vec<(effectcraft_engine::project::LayerId, String, f64, f64, (u8, u8, u8), &'static str)> = app
+    let rows: Vec<(effectcraft_engine::project::LayerId, String, f64, f64, (u8, u8, u8), &'static str, bool)> = app
         .session
         .active_comp()
         .map(|c| {
@@ -1282,13 +1290,14 @@ fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 .iter()
                 .map(|l| {
                     let (hue, kind) = layer_look(l);
-                    (l.id, l.name.clone(), l.in_point.seconds(), l.out_point.seconds(), hue, kind)
+                    (l.id, l.name.clone(), l.in_point.seconds(), l.out_point.seconds(), hue, kind, l.switches.video)
                 })
                 .collect()
         })
         .unwrap_or_default();
     let selected = app.session.state.selected_layers.clone();
     let mut pick = None;
+    let mut toggle: Option<(effectcraft_engine::project::LayerId, bool)> = None;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(14.0, 6.0))).id_salt("nova-layer-cards"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
@@ -1296,16 +1305,23 @@ fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             ui.add_space(20.0);
             ui.label("No layers yet. Tap + to add one.");
         }
-        for (i, (id, name, a, b, hue, kind)) in rows.iter().enumerate() {
+        for (i, (id, name, a, b, hue, kind, vis)) in rows.iter().enumerate() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::hover());
             let on = selected.contains(id);
-            let resp = ui.interact(rect, egui::Id::new(("nova-layer", i)), Sense::click());
+            let eye_r = Rect::from_min_size(pos2(rect.max.x - 52.0, rect.center().y - 24.0), vec2(48.0, 48.0));
+            let resp = ui.interact(Rect::from_min_max(rect.min, pos2(eye_r.min.x - 4.0, rect.max.y)), egui::Id::new(("nova-layer", i)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(name)));
             ui.painter().rect_filled(rect, 14.0, if on { p.accent.gamma_multiply(0.25) } else { p.card });
             let th = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(48.0, 38.0));
             ui.painter().rect_filled(th, 9.0, Color32::from_rgb(hue.0, hue.1, hue.2));
             ui.painter().text(pos2(th.max.x + 12.0, rect.center().y - 8.0), Align2::LEFT_CENTER, name, font(14.5), p.text);
             ui.painter().text(pos2(th.max.x + 12.0, rect.center().y + 11.0), Align2::LEFT_CENTER, format!("{kind} · {:.1} s", (b - a).max(0.0)), font(11.5), p.dim);
+            let eye = ui.interact(eye_r, egui::Id::new(("nova-eye", i)), Sense::click());
+            eye.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(if *vis { "Hide layer" } else { "Show layer" })));
+            draw_icon(ui, if *vis { Ic::Eye } else { Ic::EyeOff }, eye_r.center(), 17.0, if *vis { p.text } else { p.dim });
+            if eye.clicked() {
+                toggle = Some((*id, !*vis));
+            }
             if resp.clicked() {
                 pick = Some(*id);
             }
@@ -1314,6 +1330,11 @@ fn layer_cards(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     });
     if let Some(id) = pick {
         app.session.state.selected_layers = vec![id];
+    }
+    if let Some((id, v)) = toggle {
+        if let Err(e) = app.session.execute("layer.setSwitch", json!({"layers": [id.0], "switch": "video", "value": v})) {
+            app.ui.status = e;
+        }
     }
 }
 
