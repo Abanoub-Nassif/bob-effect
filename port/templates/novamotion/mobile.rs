@@ -719,7 +719,10 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let playing = app.playback.playing;
     let now_s = app.session.time().seconds();
     let dur_s = app.session.active_comp().map(|c| c.duration.seconds()).unwrap_or(0.0);
-    let d = 36.0_f32.min(r.height() - 2.0).max(16.0);
+    // Measured off r7-01: the drawing's play circle is 68px where ours was 64, which at this
+    // render's scale is 38dp against our 36. The row rect hands in two more dp so the clamp
+    // does not keep it at 36.
+    let d = 40.0_f32.min(r.height() - 2.0).max(16.0);
     let play = Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d));
     let label = if playing { "Pause" } else { "Play" };
     let resp = ui.interact(play, egui::Id::new(("nova", "play")), Sense::click());
@@ -744,7 +747,7 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let cur = clock(now_s);
     let total = format!("/ {}", clock(dur_s));
     let tx = play.max.x + 8.0;
-    ui.painter().text(pos2(tx, r.center().y), Align2::LEFT_CENTER, &cur, font(T_BODY), p.text);
+    bold_text(ui, pos2(tx, r.center().y), Align2::LEFT_CENTER, &cur, T_BODY, p.text);
     ui.painter().text(pos2(tx + text_w(&cur, T_BODY) + 4.0, r.center().y), Align2::LEFT_CENTER, &total, font(T_BODY), p.dim);
     // The four-corner control sits alone on the frame's own right edge: the timeline's FIT
     // pill is the only fit control, so fullscreen has the corner to itself.
@@ -1650,7 +1653,7 @@ fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: 
     if GRID.load(Ordering::Relaxed) == 1 {
         draw_guides(ui, frame);
     }
-    play_row(app, ui, Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), transport_h)), p);
+    play_row(app, ui, Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), transport_h + 2.0)), p);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
     let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
     layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_T, band.max.y)), p, TL_RULER + TL_GAP, row_h, stride);
