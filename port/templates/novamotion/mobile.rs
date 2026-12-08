@@ -1761,8 +1761,14 @@ fn layers_column(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, rows_t
     let head = Rect::from_min_size(r.min, vec2(r.width(), (rows_top - TL_GAP).max(12.0)));
     ui.painter()
         .text(pos2(head.min.x + 10.0, head.center().y), Align2::LEFT_CENTER, "LAYERS", font(T_LABEL), p.dim);
-    let add = Rect::from_center_size(pos2(head.max.x - 13.0, head.center().y), vec2(18.0, 18.0));
-    if icon_btn(ui, "col-add", add, "+", Ic::Plus, true, p) {
+    let add = Rect::from_center_size(pos2(head.max.x - 18.0, head.center().y), vec2(18.0, 18.0));
+    // Measured off r7-01: the drawing's add button is an 18dp rounded square (36px), not the
+    // 15dp circle the shared icon button drew inside the same rect.
+    let aresp = ui.interact(add, egui::Id::new(("nova", "col-add")), Sense::click());
+    aresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("+")));
+    ui.painter().rect_filled(add, 5.0, if aresp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent });
+    draw_icon(ui, Ic::Plus, add.center(), 12.0, Color32::WHITE);
+    if aresp.clicked() {
         SHEET.store(1, Ordering::Relaxed);
     }
     layer_rows(app, ui, Rect::from_min_max(pos2(r.min.x + 2.0, r.min.y + rows_top), pos2(r.max.x - 2.0, r.max.y - 6.0)), p, row_h, stride);
@@ -2399,8 +2405,11 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     }
 
     let px = tx(now);
-    // A 2dp amber line with no handle, the way the mockup draws the playhead.
+    // The drawing's playhead is a 2dp amber line with a rounded handle at the top of the track:
+    // measured off r7-01, the handle is 16px wide (8dp) where the line is 4px (2dp).
     ui.painter().line_segment([pos2(px, r.min.y), pos2(px, r.max.y)], egui::Stroke::new(2.0, Color32::from_rgb(255, 193, 75)));
+    let handle = Rect::from_center_size(pos2(px, r.min.y + 9.0), vec2(8.0, 18.0));
+    ui.painter().rect_filled(handle, 4.0, Color32::from_rgb(255, 193, 75));
 }
 
 /// The selected layer's keyframe times (its transform properties), cached for a moment so a
