@@ -5229,7 +5229,10 @@ mod nova_shell {
             let steps: [(&str, serde_json::Value); 4] = [
                 ("layer.newSolid", json!({"color": "#0d1117", "width": 1920, "height": 1080, "name": "Footage A"})),
                 ("layer.newLight", json!({"name": "Light 1"})),
-                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 170, "box": [60.0, 340.0, 1800.0, 400.0], "justify": "center"})),
+                // The drawing's word reads upright. The app's own text layers are built without a box
+                // (the engine sizes the layer to the glyphs and anchors it at its centre), so the box
+                // and its justify are what the fixture stops asking for here.
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 170})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": "Shape 1"})),
             ];
             for (cmd, args) in steps {
