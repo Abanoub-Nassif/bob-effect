@@ -5411,19 +5411,35 @@ mod nova_shell {
                     let text = v.to_string();
                     eprintln!("mockup fixture: shape tree = {}", &text[..text.len().min(1400)]);
                 }
-                // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
+                // The gradient's start and end are what decide where the ramp is spent: measured on the
+                // top arc our colours change across x 740-860 (120px) where the drawing's span 693-925
+                // (232px), because the default end point does not grow with the ellipse. Both ends are
+                // set to the ellipse's own half width here, and read back so the log shows the convention.
+                for (path, v) in [
+                    ("contents/group/contents/gstroke/start", json!([-312.0, 0.0])),
+                    ("contents/group/contents/gstroke/end", json!([312.0, 0.0])),
+                ] {
+                    if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
+                        eprintln!("mockup fixture: {path} failed: {e}");
+                    }
+                    match session.execute("prop.get", json!({"layer": lid, "path": path})) {
+                        Ok(v) => eprintln!("mockup fixture: {path} = {v}"),
+                        Err(e) => eprintln!("mockup fixture: {path} read failed: {e}"),
+                    }
+                }
+                // The drawing's band: a 420dp ellipse, and the sampled pastel stops.
                 for (path, v) in [
                     ("contents/group/contents/ellipse/size", json!([624.0, 624.0])),
                     (
                         "contents/group/contents/gstroke/colors",
                         json!({"colors": [
                             // Sampled off r7-01 at the band's mid radius (121.5px from the centre at
-                            // 808,309.5), walking the top arc from the left: 210, 240, 270, 300 and 15
-                            // degrees. These are the drawing's own values, so the ring keeps its muted
-                            // pastel strength instead of the vivid cyan-to-orange of a named ramp. A
-                            // linear ramp cannot also carry the blue the drawing has along the bottom.
+                            // 808,309.5), and each stop sits where the drawing puts that hue along the top
+                            // arc: teal at x=693, slate 747, mauve 808, magenta 868, warm red 925, which is
+                            // 0.00, 0.23, 0.50, 0.75, 1.00 of the drawing's own 232px hue span. A linear ramp
+                            // cannot also carry the blue the drawing has along the bottom half.
                             [0.0, [0.176, 0.475, 0.518, 1.0]],
-                            [0.25, [0.306, 0.400, 0.471, 1.0]],
+                            [0.23, [0.306, 0.400, 0.471, 1.0]],
                             [0.5, [0.431, 0.322, 0.420, 1.0]],
                             [0.75, [0.553, 0.251, 0.373, 1.0]],
                             [1.0, [0.557, 0.400, 0.216, 1.0]],
