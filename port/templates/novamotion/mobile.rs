@@ -1428,35 +1428,40 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     let stage_w = (body.width() - RAIL_W - right_w).max(80.0);
     let ratio = comp_ratio(app);
     // The timeline keeps a floor of height first; the frame then takes its settled size.
-    let room = if focus {
-        (body.height() - 8.0 - 6.0 - TRANSPORT_H - 8.0).max(48.0)
-    } else {
-        (body.height() - 8.0 - 6.0 - TRANSPORT_H - 8.0 - 88.0).max(48.0)
-    };
+    // Measured off r7-01: the drawing has no gaps between the top bar, the picture and the band.
+    // Its picture runs from the bar's foot at y=86 to the band's top at y=514, and the band runs to
+    // the screen's bottom, so 43dp bar + 214dp picture + 163dp band is the whole 420dp. The band
+    // therefore takes its measured 163dp first and the picture takes the remainder, rather than
+    // the picture taking its settled size and the band living on what is left.
+    let band_h = if focus { 0.0 } else { TL_H_LAND.min((body.height() - 60.0).max(64.0)) };
+    let room = (body.height() - band_h - if focus { TRANSPORT_H + 8.0 } else { 0.0 }).max(48.0);
     let mut fh = FRAME_H.min(room);
     let mut fw = (fh * ratio).min(FRAME_W).min((stage_w - 16.0).max(40.0));
     fh = (fw / ratio).max(18.0);
     fw = fh * ratio;
-    let frame = Rect::from_min_size(pos2(view.max.x + (stage_w - fw) * 0.5, body.min.y + 8.0), vec2(fw, fh));
+    let frame = Rect::from_min_size(pos2(view.max.x + (stage_w - fw) * 0.5, body.min.y), vec2(fw, fh));
     let viewer = panels::viewers::active_panel(app);
     panel(app, ui, viewer, frame);
     if GRID.load(Ordering::Relaxed) == 1 {
         draw_guides(ui, frame);
     }
-    let transport = Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), TRANSPORT_H));
-    play_row(app, ui, transport, p);
-    let avail = (body.max.y - transport.max.y - 8.0).max(0.0);
-    // Short window: the band gives way to the transport instead of drawing up over the picture.
-    let band_h = if focus { 0.0 } else { avail.min(TL_H_LAND).max(avail.min(64.0)) };
     if band_h > 0.0 {
         // The drawing runs the band from the left edge: the view rail sits above it, not beside it,
-        // so the layer column starts at x = 0 and the ruler at the column's own width.
+        // so the layer column starts at x = 0 and the ruler at the column's own width. The play
+        // controls are the band's first row, inside its 163dp, which is where the drawing has them
+        // at y 528 to 593 against a band that starts at 514.
         let band = Rect::from_min_max(pos2(body.min.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
+        let transport = Rect::from_min_size(band.min, vec2(band.width(), TRANSPORT_H));
+        play_row(app, ui, transport, p);
         let rows_top = TL_RULER + TL_GAP;
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-        let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
-        layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_L, band.max.y)), p, rows_top, row_h, stride);
-        touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_L, band.min.y), band.max), p, row_h, stride);
+        let tracks = Rect::from_min_max(pos2(band.min.x, band.min.y + TRANSPORT_H), band.max);
+        let (row_h, stride) = tl_metrics(tracks.height(), n, TL_ROW);
+        layers_column(app, ui, Rect::from_min_max(tracks.min, pos2(tracks.min.x + LAYERCOL_L, tracks.max.y)), p, rows_top, row_h, stride);
+        touch_timeline(app, ui, Rect::from_min_max(pos2(tracks.min.x + LAYERCOL_L, tracks.min.y), tracks.max), p, row_h, stride);
+    } else {
+        let transport = Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), TRANSPORT_H));
+        play_row(app, ui, transport, p);
     }
 }
 
