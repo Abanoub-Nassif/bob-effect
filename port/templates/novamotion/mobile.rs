@@ -4500,6 +4500,18 @@ mod nova_shell {
             click(&mut hz, "More");
             click(&mut hz, "Text controls");
             hz.run_steps(3);
+            if EDIT_TAB.load(Ordering::Relaxed) != 2 {
+                // Say what the click left behind, then give the row a second click: the first one
+                // can land while the sheet is still laying the page out.
+                eprintln!(
+                    "{tag}: Text controls click left page={} tab={}",
+                    PAGE.load(Ordering::Relaxed),
+                    EDIT_TAB.load(Ordering::Relaxed)
+                );
+                click(&mut hz, "Text controls");
+                hz.run_steps(3);
+                eprintln!("{tag}: after the second click tab={}", EDIT_TAB.load(Ordering::Relaxed));
+            }
             assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text controls did not open");
             shot(&mut hz, &format!("{tag}-edit-text"));
         }
