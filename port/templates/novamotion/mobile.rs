@@ -1221,7 +1221,9 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     }
     let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 8.0), vec2(card_w, card_h));
     ui.painter().rect_filled(card, 12.0, p.card);
-    let frame = Rect::from_center_size(card.center(), vec2(card_w * 295.0 / 374.0, card_h * 158.0 / 205.0));
+    // Measured off r7-02: the drawing's picture runs 740 x 401 px (370 x 200 dp) inside the 748 px
+    // card, so it is inset 2dp, not the 295/374 (79%) the card was giving it.
+    let frame = card.shrink(2.0);
     let viewer = panels::viewers::active_panel(app);
     panel(app, ui, viewer, frame);
     if GRID.load(Ordering::Relaxed) == 1 {
@@ -5200,7 +5202,7 @@ mod nova_shell {
         for (w, h, tag) in [(900.0_f32, 420.0_f32, "match-landscape"), (390.0, 844.0, "match-portrait")] {
             let mut session = effectcraft_engine::Session::default();
             session
-                .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "name": "Beach promo", "background": "#0a0c11"}))
+                .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "name": "Beach promo", "background": "#05070c"}))
                 .expect("comp.new");
             // Bottom of the stack first, so the layer order matches the drawing.
             let steps: [(&str, serde_json::Value); 4] = [
