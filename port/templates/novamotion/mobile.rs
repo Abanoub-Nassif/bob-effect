@@ -5281,9 +5281,10 @@ mod nova_shell {
                 // Measured off r7-01: the drawing's word is 323 x 50 px. At size 131 / tracking 71 ours
                 // measured 208 x 54, and tracking is 1/1000 em per gap (71 * 131 / 1000 = 9.3 comp px,
                 // 21.8 screen px over five gaps), so our glyphs alone are 186.2 px wide at that size.
-                // Size 121 gives the drawing's 50px cap height and 172 px of glyphs; reaching 323 needs
-                // 151 px over five gaps = 64.4 comp px each = tracking 532 at size 121.
-                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 121, "tracking": 532})),
+                // Size 121 gives the drawing's 50px cap height, and with tracking left at 71 the run is
+                // 192 px; widening the layer on X to 168% reaches the drawing's 323 px with the same
+                // gaps. Tracking 532 would have reached the width too, but by spreading the letters.
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 121, "tracking": 71})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": shape_name})),
             ];
             for (cmd, args) in steps {
@@ -5303,7 +5304,9 @@ mod nova_shell {
                 // so the ellipse keeps the outer at 649 and the stroke narrows to 144 for the hole. The
                 // sheet reads Scale 100% in both drawings, so this is geometry, not a layer scale.
                 (shape_name, [960.0_f64, 540.0, 0.0], [100.0_f64, 100.0, 100.0]),
-                ("TITLE", [960.0, 540.0, 0.0], [100.0, 100.0, 100.0]),
+                // Measured off r7-01: at size 121 / tracking 71 our run is 192 px where the drawing's
+                // is 323, so the glyphs are widened on X alone (168%) instead of opening the tracking.
+                ("TITLE", [960.0, 540.0, 0.0], [168.0, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
                     .active_comp()
