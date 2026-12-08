@@ -740,6 +740,12 @@ elif app == "effectcraft":
         "    // No navigator bar over the picture: the app's top bar carries the composition's name.\n    let nav_h = 0.0_f32;\n",
     ):
         fixed.append("crates/ui-egui/src/panels/viewer.rs (no navigator bar)")
+    if fix(
+        "crates/ui-egui/src/panels/viewer.rs",
+        '        p.text(r.left_bottom() + vec2(8.0, -8.0), Align2::LEFT_BOTTOM, label, Tokens::ui(11.0), Color32::from_white_alpha(200));\n',
+        "        // The view's name is chrome the design does not carry over the picture.\n",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer.rs (no view-name label over the picture)")
     # 0. Allow unsafe code in workspace for hardware surface interop.
     if fix(
         "Cargo.toml",
