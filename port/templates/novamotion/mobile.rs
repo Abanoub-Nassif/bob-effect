@@ -1336,6 +1336,15 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         }
         top += 37.0;
         let body = Rect::from_min_max(pos2(sheet.min.x, top), pos2(sheet.max.x, strip.min.y - 4.0));
+        // The drawing's first card starts 19px under the chip row; ours starts 101px under it, so
+        // print the rects once to see which of them is the one that is low.
+        {
+            static SHEET_LOG: AtomicU8 = AtomicU8::new(0);
+            if SHEET_LOG.load(Ordering::Relaxed) < 2 {
+                SHEET_LOG.fetch_add(1, Ordering::Relaxed);
+                eprintln!("sheet: chips_top={:.1} body_top={:.1} sheet_top={:.1}", top - 37.0, top, sheet.min.y);
+            }
+        }
         if body.height() > 8.0 {
             // A long page (the transform list is taller than any sheet) scrolls under the strip
             // instead of drawing past it.
