@@ -4904,18 +4904,25 @@ mod nova_shell {
                     eprintln!("mockup fixture: {cmd} failed: {e}");
                 }
             }
-            // The drawing shows two keyframes on the TITLE bar; give it two so the bar draws them.
-            if let Some(lid) = session
-                .active_comp()
-                .and_then(|c| c.layers.iter().find(|l| l.name == "TITLE").map(|l| l.id.0))
-            {
-                for (t, v) in [(2.6_f64, 0.0_f64), (5.6, 100.0)] {
-                    let _ = session.execute("time.set", json!({"time": t}));
-                    if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": "transform/opacity", "value": v})) {
-                        eprintln!("mockup fixture: keyframe at {t}s failed: {e}");
+            // The drawing shows keyframes on the Shape and TITLE bars; give both layers two so the
+            // bars draw them where the drawing has them.
+            for (name, times) in [("Shape Layer 1", (2.5_f64, 6.0_f64)), ("TITLE", (2.6, 5.6))] {
+                if let Some(lid) = session
+                    .active_comp()
+                    .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
+                {
+                    for (i, t) in [times.0, times.1].into_iter().enumerate() {
+                        let _ = session.execute("time.set", json!({"time": t}));
+                        let v = if i == 0 { 0.0 } else { 100.0 };
+                        if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": "transform/opacity", "value": v})) {
+                            eprintln!("mockup fixture: keyframe on {name} at {t}s failed: {e}");
+                        }
                     }
                 }
             }
+            let shape = session
+                .active_comp()
+                .and_then(|c| c.layers.iter().find(|l| l.name == "Shape Layer 1").map(|l| l.id.0));
             if let Err(e) = session.execute("time.set", json!({"time": 4.12})) {
                 eprintln!("mockup fixture: time.set failed: {e}");
             }
@@ -4927,14 +4934,19 @@ mod nova_shell {
             LAYOUT.store(1, Ordering::Relaxed);
             // The drawing has the section index open on the right, and no editor gizmos over the
             // picture: selection handles, the light gizmo and the axis arrows are all chrome.
-            PAGE.store(P_DOCK, Ordering::Relaxed);
+            // The landscape drawing has the section index open; the portrait one has the selected
+            // layer's Transform page, with its chips and property rows.
+            PAGE.store(if tag == "match-portrait" { P_EDIT } else { P_DOCK }, Ordering::Relaxed);
             SHEET.store(0, Ordering::Relaxed);
             PANEL_OPEN.store(1, Ordering::Relaxed);
             FULL_TL.store(0, Ordering::Relaxed);
             FOCUS.store(0, Ordering::Relaxed);
             hz.state_mut().ui.start_screen = false;
             hz.state_mut().ui.viewer.show_layer_controls = false;
-            hz.state_mut().session.state.selected_layers.clear();
+            // Both drawings have the Shape layer selected: the portrait sheet's header names it and
+            // its bar carries the selection outline.
+            hz.state_mut().session.state.selected_layers =
+                shape.map(|id| vec![effectcraft_engine::project::LayerId(id)]).unwrap_or_default();
             hz.run_steps(8);
             shot(&mut hz, tag);
         }
