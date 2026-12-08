@@ -5227,21 +5227,15 @@ mod nova_shell {
                     }
                 }
             }
-            // The drawing's TITLE bar runs from about 1.68s to 7.54s where the fixture's runs the
-            // whole comp. The engine is an external crate, so dump the command ids once to find the
-            // one that sets a layer's in and out instead of guessing its name.
+            // The drawing's TITLE bar runs from about 1.68s to 7.54s where the fixture's ran the
+            // whole comp. "layer.timing" is the engine command that sets a layer's in and out
+            // (crates/engine/src/tests/fidelity.rs uses it with "in" and "out").
+            if let Some(lid) = session
+                .active_comp()
+                .and_then(|c| c.layers.iter().find(|l| l.name == "TITLE").map(|l| l.id.0))
+                && let Err(e) = session.execute("layer.timing", json!({"layers": [lid], "in": 1.68, "out": 7.54}))
             {
-                let all = crate::menus::menu_items(hz.state_mut());
-                let ids: Vec<String> = all.iter().map(|it| it.id.clone()).collect();
-                let hits: Vec<&String> = ids
-                    .iter()
-                    .filter(|id| {
-                        let l = id.to_lowercase();
-                        l.contains("trim") || l.contains("time") || l.contains("duration") || l.contains("layer.in") || l.contains("layer.out")
-                    })
-                    .collect();
-                eprintln!("mockup fixture: timing-ish command ids = {:?}", hits);
-                eprintln!("mockup fixture: {} commands total", ids.len());
+                eprintln!("mockup fixture: TITLE timing failed: {e}");
             }
             // The drawing shows keyframes on the Shape and TITLE bars; give both layers two so the
             // bars draw them where the drawing has them.
