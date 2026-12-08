@@ -1152,7 +1152,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
     let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
     ui.painter().rect_filled(sheet, 0.0, p.bar);
     ui.painter().line_segment([sheet.min, pos2(sheet.max.x, sheet.min.y)], egui::Stroke::new(1.0, p.line));
-    let strip = Rect::from_min_max(pos2(sheet.min.x, sheet.max.y - 48.0), sheet.max);
+    let strip = Rect::from_min_max(pos2(sheet.min.x, sheet.max.y - 50.0), sheet.max);
     let mut top = sheet.min.y;
     if open {
         let grip = Rect::from_center_size(pos2(sheet.center().x, top + 9.0), vec2(60.0, 20.0));
@@ -1193,7 +1193,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 break;
             }
             let on = page == pg && (pg != P_EDIT || EDIT_TAB.load(Ordering::Relaxed) == tab);
-            let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 28.0));
+            let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 29.0));
             if tap(ui, &format!("chip{pg}{tab}"), cr, label, on, p, T_SMALL) {
                 PAGE.store(pg, Ordering::Relaxed);
                 if pg == P_EDIT {
@@ -1201,9 +1201,9 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 }
                 PANEL_OPEN.store(1, Ordering::Relaxed);
             }
-            x += cw + 6.0;
+            x += cw + 8.0;
         }
-        top += 36.0;
+        top += 37.0;
         let body = Rect::from_min_max(pos2(sheet.min.x, top), pos2(sheet.max.x, strip.min.y - 4.0));
         if body.height() > 8.0 {
             // A long page (the transform list is taller than any sheet) scrolls under the strip
