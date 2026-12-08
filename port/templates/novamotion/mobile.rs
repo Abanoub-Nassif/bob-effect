@@ -936,7 +936,8 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
         .map(|c| format!("{}×{} · {:.1} s", c.width, c.height, c.duration.seconds()))
         .unwrap_or_default();
     let room = (right - left - 8.0).max(30.0);
-    let shown = fit_text(&name, (room * 0.6).max(40.0), T_TITLE);
+    // The drawing fits the whole comp name beside the back arrow: give it most of the row.
+    let shown = fit_text(&name, (room * 0.8).max(40.0), T_TITLE);
     if portrait {
         // Two lines in the 47dp bar: the name, then the size and length under it, both from x48.
         ui.painter().text(pos2(left, bar.min.y + 9.0), Align2::LEFT_TOP, &shown, font(16.0), p.text);
@@ -1532,11 +1533,9 @@ fn page_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) 
         return;
     }
     match page {
-        P_EDIT => {
-            let top = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
-            edit_tabs(app, ui, top);
-            edit_body(app, ui, Rect::from_min_max(pos2(r.min.x, top.max.y), r.max));
-        }
+        // No Layer / Effect controls / Text row: the drawing has none, and the chips plus the More
+        // page reach the transform, the effects and the text controls.
+        P_EDIT => edit_body(app, ui, r),
         P_EFFECTS => effects_tab(app, ui, r, p),
         P_MEDIA => media_tab(app, ui, r, p),
         P_MORE => more_page(app, ui, r, p),
@@ -2053,8 +2052,12 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     let tx = |t: f64| x0 + (((t - start) / view).clamp(0.0, 1.0) as f32) * (x1 - x0);
 
     let ruler_h = TL_RULER;
-    let steps = [0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 30.0, 60.0];
-    let step = steps.iter().copied().find(|s| ((*s / view) as f32) * (x1 - x0) >= 64.0).unwrap_or(60.0);
+    // The drawings step 3 s across the wide landscape track and 4 s in the narrow portrait one, so
+    // the step follows the number of labels the track can hold rather than the label spacing alone.
+    let track_w = (x1 - x0).max(1.0);
+    let want = if track_w >= 480.0 { 5.0 } else { 4.0 };
+    let steps = [0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 10.0, 30.0, 60.0];
+    let step = steps.iter().copied().find(|s| view / *s <= want + 0.001).unwrap_or(60.0);
     let mut tick = (start / step).floor() * step;
     while tick <= start + view + 1e-6 {
         if tick >= start - 1e-6 {
@@ -3891,7 +3894,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let full = FULL_TL.load(Ordering::Relaxed) == 1;
     let tl_label = if full { "Simple" } else { "Full" };
     let tl_hint = if full { "Back to the editor" } else { "Timeline on its own" };
-    let rows: [(&str, &str, &str, Ic, &str); 9] = [
+    let rows: [(&str, &str, &str, Ic, &str); 10] = [
         ("Save project", "file.save", "Save to this device", Ic::Save, "file.save"),
         ("Open project", "file.open", "Open a saved project", Ic::Open, "file.open"),
         ("New project", "file.newProject", "Start from scratch", Ic::New, "file.newProject"),
@@ -3901,6 +3904,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("Updates", "@updates", "Version and new releases", Ic::Updates, "@updates"),
         ("About", "@about", "Credits and licenses", Ic::About, "@about"),
         ("All commands", "@commands", "Every menu command", Ic::Effects, "@commands"),
+        ("Text controls", "@text", "Type, font, size", Ic::Text, "@text"),
     ];
     let per_col = if two { (rows.len() as f32 / 2.0).ceil() } else { rows.len() as f32 };
     let step = ((body.height() - 16.0) / per_col).clamp(26.0, 76.0);
@@ -3914,6 +3918,10 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
                 "@full" => FULL_TL.store(if full { 0 } else { 1 }, Ordering::Relaxed),
                 "@render" => PAGE.store(P_EXPORT, Ordering::Relaxed),
                 "@settings" => PAGE.store(P_SETTINGS, Ordering::Relaxed),
+                "@text" => {
+                    PAGE.store(P_EDIT, Ordering::Relaxed);
+                    EDIT_TAB.store(2, Ordering::Relaxed);
+                }
                 "@updates" => PAGE.store(P_UPDATES, Ordering::Relaxed),
                 "@about" => PAGE.store(P_ABOUT, Ordering::Relaxed),
                 "@commands" => PAGE.store(P_COMMANDS, Ordering::Relaxed),
@@ -4922,12 +4930,32 @@ mod nova_shell {
             let steps: [(&str, serde_json::Value); 4] = [
                 ("layer.newSolid", json!({"color": "#2a5bd7", "width": 1920, "height": 1080, "name": "Footage A"})),
                 ("layer.newLight", json!({"name": "Light 1"})),
-                ("layer.newText", json!({"text": "TITLE", "name": "TITLE"})),
-                ("layer.newShape", json!({"kind": "rectangle", "name": "Shape 1"})),
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 150})),
+                ("layer.newShape", json!({"kind": "ellipse", "name": "Shape 1"})),
             ];
             for (cmd, args) in steps {
+                // The landscape drawing lists three layers, the portrait one four.
+                if w >= 900.0 && args.get("name").and_then(|n| n.as_str()) == Some("Footage A") {
+                    continue;
+                }
                 if let Err(e) = session.execute(cmd, args) {
                     eprintln!("mockup fixture: {cmd} failed: {e}");
+                }
+            }
+            // The drawing's picture: the ring centred in the frame with MOTION across it.
+            for (name, pos, scale) in [
+                ("Shape 1", [960.0_f64, 540.0, 0.0], [210.0_f64, 210.0, 100.0]),
+                ("TITLE", [960.0, 540.0, 0.0], [100.0, 100.0, 100.0]),
+            ] {
+                if let Some(lid) = session
+                    .active_comp()
+                    .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
+                {
+                    for (path, v) in [("transform/position", pos), ("transform/scale", scale)] {
+                        if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
+                            eprintln!("mockup fixture: {path} on {name} failed: {e}");
+                        }
+                    }
                 }
             }
             // The drawing shows keyframes on the Shape and TITLE bars; give both layers two so the
