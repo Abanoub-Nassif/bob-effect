@@ -3252,17 +3252,27 @@ fn tpl_thumb(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str) -> Option<
     tex
 }
 
-/// The home screen: the app's front door in the Bob Effect design. Start or open a project, pick
-/// up a recent one, or start from a built-in template. Two columns on a phone, four on a tablet.
+static HOME_ASPECT: AtomicU8 = AtomicU8::new(0);
+static HOME_SORT: AtomicU8 = AtomicU8::new(0);
+static HOME_TPL: AtomicU8 = AtomicU8::new(0);
+
+/// The shapes a new project can start in, as canvas sizes.
+const ASPECTS: [(&str, u32, u32); 4] = [("16:9", 1920, 1080), ("9:16", 1080, 1920), ("1:1", 1080, 1080), ("4:5", 1080, 1350)];
+
+/// The home screen: the ways to start on the left, the drafts you already have on the right.
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
+    let _ = phone;
     let ctx = ui.ctx().clone();
-    let w = (body.width() - 32.0).min(if phone { 560.0 } else { 1180.0 });
+    let w = (body.width() - 24.0).min(1180.0);
     let area = Rect::from_min_max(pos2(body.center().x - w / 2.0, body.min.y + 4.0), pos2(body.center().x + w / 2.0, body.max.y - 4.0));
-    let recents = crate::panels::home::recent_entries(&app.session.prefs);
+    let mut recents = crate::panels::home::recent_entries(&app.session.prefs);
     let templates = crate::panels::templates::entries(app);
     let mut act: Option<(&'static str, serde_json::Value)> = None;
     let mut go_page: Option<u8> = None;
-    let wide = area.width() >= 720.0;
+    let by_name = HOME_SORT.load(Ordering::Relaxed) == 1;
+    if by_name {
+        recents.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    }
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-home"));
     child.set_clip_rect(area.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical()
@@ -3270,160 +3280,242 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(&mut child, |ui| {
             let w = ui.available_width();
-            // Header: the mark, the name, and the way into Settings.
-            let (hr, _) = ui.allocate_exact_size(vec2(w, 56.0), Sense::hover());
-            logo_mark(ui, pos2(hr.min.x + 18.0, hr.center().y), 34.0, p);
-            ui.painter().text(pos2(hr.min.x + 44.0, hr.center().y), Align2::LEFT_CENTER, APP_NAME, font(19.0), p.text);
-            if wide {
-                let cr = Rect::from_min_size(pos2(hr.min.x + 164.0, hr.center().y - 15.0), vec2(196.0, 30.0));
-                ui.painter().rect_filled(cr, 15.0, p.card);
-                ui.painter().text(cr.center(), Align2::CENTER_CENTER, "Free · no account · no ads", font(11.5), p.dim);
-            }
-            let gear = Rect::from_min_size(pos2(hr.max.x - 48.0, hr.center().y - 24.0), vec2(48.0, 48.0));
+            // The bar: the mark, the name, the search, and Settings.
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 54.0), Sense::hover());
+            logo_mark(ui, pos2(hr.min.x + 18.0, hr.center().y), 32.0, p);
+            ui.painter().text(pos2(hr.min.x + 44.0, hr.center().y), Align2::LEFT_CENTER, APP_NAME, font(20.0), p.text);
+            let gear = Rect::from_min_size(pos2(hr.max.x - 46.0, hr.center().y - 23.0), vec2(46.0, 46.0));
             if icon_btn(ui, "home-settings", gear, "Settings", Ic::Settings, false, p) {
                 go_page = Some(P_SETTINGS);
             }
-            ui.add_space(6.0);
+            let qid = egui::Id::new("nova-home-q");
+            let mut q: String = ctx.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
+            let sw = (w * 0.36).clamp(150.0, 360.0);
+            if w > 470.0 {
+                let sr = Rect::from_min_size(pos2(gear.min.x - 12.0 - sw, hr.center().y - 19.0), vec2(sw, 38.0));
+                ui.painter().rect_filled(sr, 19.0, p.card);
+                draw_icon(ui, Ic::Zoom, pos2(sr.min.x + 18.0, sr.center().y), 14.0, p.dim);
+                let mut field = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink2(vec2(34.0, 6.0))).id_salt("nova-home-search"));
+                let te = field.add(
+                    egui::TextEdit::singleline(&mut q)
+                        .hint_text("Search projects and templates")
+                        .frame(egui::Frame::NONE)
+                        .desired_width(sr.width() - 44.0),
+                );
+                te.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, a11y("Search projects and templates")));
+            }
+            ctx.data_mut(|d| d.insert_temp(qid, q.clone()));
+            let ql = q.trim().to_lowercase();
+            let drafts: Vec<&crate::panels::home::RecentEntry> = recents
+                .iter()
+                .filter(|e| ql.is_empty() || e.name.to_lowercase().contains(&ql))
+                .collect();
+            ui.add_space(8.0);
 
-            // New project wide; Open and New comp beside it.
-            let (rr, _) = ui.allocate_exact_size(vec2(w, if wide { 80.0 } else { 72.0 }), Sense::hover());
-            if wide {
-                let nw = (w * 0.56).floor();
-                let ow = ((w - nw - 24.0) / 2.0).max(120.0);
-                if card_row(ui, "file.newProject", Rect::from_min_size(rr.min, vec2(nw, 72.0)), "New project", "New project", "Start an empty composition", Ic::Plus, true, p) {
-                    act = Some(("file.newProject", json!({})));
-                }
-                if card_row(ui, "file.open", Rect::from_min_size(pos2(rr.min.x + nw + 12.0, rr.min.y), vec2(ow, 72.0)), "Open project", "Open project", "Saved project", Ic::Open, false, p) {
-                    act = Some(("file.open", json!({})));
-                }
-                if card_row(ui, "app.newComp", Rect::from_min_size(pos2(rr.min.x + nw + ow + 24.0, rr.min.y), vec2(ow, 72.0)), "New composition", "New composition", "Size · length", Ic::Comp, false, p) {
-                    act = Some(("app.newComp", json!({})));
-                }
+            let wide = w >= 760.0;
+            let left_w = if wide { (w * 0.32).clamp(250.0, 330.0) } else { w };
+            let right_w = if wide { w - left_w - 12.0 } else { w };
+            let cols = if right_w >= 620.0 {
+                3
+            } else if right_w >= 400.0 {
+                2
             } else {
-                if card_row(ui, "file.newProject", Rect::from_min_size(rr.min, vec2(w, 68.0)), "New project", "New project", "Start an empty composition", Ic::Plus, true, p) {
-                    act = Some(("file.newProject", json!({})));
-                }
-                let half = (w - 10.0) / 2.0;
-                let (r2, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
-                if card_row(ui, "file.open", Rect::from_min_size(pos2(r2.min.x, r2.min.y + 6.0), vec2(half, 56.0)), "Open project", "Open", "Saved project", Ic::Open, false, p) {
-                    act = Some(("file.open", json!({})));
-                }
-                if card_row(ui, "app.newComp", Rect::from_min_size(pos2(r2.min.x + half + 10.0, r2.min.y + 6.0), vec2(half, 56.0)), "New composition", "New comp", "Size · length", Ic::Comp, false, p) {
-                    act = Some(("app.newComp", json!({})));
+                1
+            };
+            let card_w = (right_w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+            let tpl_view = HOME_TPL.load(Ordering::Relaxed) == 1;
+            let count = if tpl_view { templates.len() } else { drafts.len() };
+            let rows_n = (count + cols - 1) / cols.max(1);
+            let grid_h = rows_n as f32 * 108.0;
+            let left_h = 132.0 + 10.0 + 86.0 + 10.0 + 124.0;
+            let right_h = 36.0 + grid_h.max(64.0);
+            let body_h = if wide { left_h.max(right_h) } else { left_h + 14.0 + right_h };
+            let (rowr, _) = ui.allocate_exact_size(vec2(w, body_h), Sense::hover());
+            let lx = rowr.min.x;
+            let rx = if wide { rowr.min.x + left_w + 12.0 } else { rowr.min.x };
+            let mut ly = rowr.min.y;
+
+            // New project: a shape, then blank or from a template.
+            let np = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 132.0));
+            ui.painter().rect_filled(np, 16.0, p.card);
+            let plus = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 14.0), vec2(32.0, 32.0));
+            ui.painter().rect_filled(plus, 11.0, p.accent);
+            draw_icon(ui, Ic::Plus, plus.center(), 17.0, Color32::WHITE);
+            ui.painter().text(pos2(plus.max.x + 10.0, plus.center().y), Align2::LEFT_CENTER, "New project", font(15.0), p.text);
+            ui.painter().text(pos2(np.min.x + 14.0, np.min.y + 56.0), Align2::LEFT_TOP, "ASPECT RATIO", font(T_LABEL), p.dim);
+            let cur = (HOME_ASPECT.load(Ordering::Relaxed) as usize).min(ASPECTS.len() - 1);
+            let chip_w = (np.width() - 28.0 - 18.0) / 4.0;
+            for (i, (label, _cw, _ch)) in ASPECTS.iter().enumerate() {
+                let cr = Rect::from_min_size(pos2(np.min.x + 14.0 + i as f32 * (chip_w + 6.0), np.min.y + 70.0), vec2(chip_w, 26.0));
+                let on = i == cur;
+                let resp = ui.interact(cr, egui::Id::new(("nova-aspect", i)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Aspect {label}"))));
+                ui.painter().rect_filled(cr, 9.0, if on { p.accent.gamma_multiply(0.26) } else { p.bg });
+                ui.painter().text(cr.center(), Align2::CENTER_CENTER, *label, font(T_BODY), if on { p.accent } else { p.text });
+                if resp.clicked() {
+                    HOME_ASPECT.store(i as u8, Ordering::Relaxed);
                 }
             }
-            ui.add_space(12.0);
+            let bw = (np.width() - 28.0 - 8.0) * 0.5;
+            let sb = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 102.0), vec2(bw, 28.0));
+            let resp = ui.interact(sb, egui::Id::new("nova-start-blank"), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Start blank")));
+            ui.painter().rect_filled(sb, 10.0, p.accent);
+            ui.painter().text(sb.center(), Align2::CENTER_CENTER, "Start blank", font(T_STRONG), Color32::WHITE);
+            if resp.clicked() {
+                let (_, cw, ch) = ASPECTS[cur];
+                act = Some(("comp.new", json!({"width": cw, "height": ch, "duration": 10, "name": "Untitled"})));
+            }
+            let tb = Rect::from_min_size(pos2(sb.max.x + 8.0, sb.min.y), vec2(bw, 28.0));
+            let resp = ui.interact(tb, egui::Id::new("nova-from-template"), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("From template")));
+            ui.painter().rect_filled(tb, 10.0, p.bg);
+            ui.painter().text(tb.center(), Align2::CENTER_CENTER, "From template", font(T_BODY), p.text);
+            if resp.clicked() {
+                HOME_TPL.store(1, Ordering::Relaxed);
+            }
+            ly += 132.0 + 10.0;
 
-            // RECENT PROJECTS
-            let (sr, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
-            ui.painter().text(pos2(sr.min.x + 2.0, sr.center().y), Align2::LEFT_CENTER, if wide { "RECENT PROJECTS" } else { "RECENT" }, font(11.0), p.dim);
-            let mut see_all = SEE_ALL_R.load(Ordering::Relaxed) == 1;
-            if !recents.is_empty() {
-                let see_r = Rect::from_min_size(pos2(sr.max.x - 88.0, sr.center().y - 24.0), vec2(88.0, 48.0));
-                let lr = ui.interact(see_r, egui::Id::new(("nova", "see-recent")), Sense::click());
-                lr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("See all")));
-                ui.painter().text(pos2(see_r.max.x, see_r.center().y), Align2::RIGHT_CENTER, if see_all { "Show less" } else { "See all" }, font(11.5), p.accent);
-                if lr.clicked() {
-                    see_all = !see_all;
-                    SEE_ALL_R.store(u8::from(see_all), Ordering::Relaxed);
+            // Import media.
+            let im = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 86.0));
+            ui.painter().rect_filled(im, 16.0, p.card);
+            let ir = Rect::from_min_size(pos2(im.min.x + 14.0, im.min.y + 12.0), vec2(28.0, 28.0));
+            ui.painter().rect_filled(ir, 9.0, p.bg);
+            draw_icon(ui, Ic::Footage, ir.center(), 15.0, p.dim);
+            ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 18.0), Align2::LEFT_TOP, "Import media", font(14.0), p.text);
+            ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 36.0), Align2::LEFT_TOP, "Photos, video or audio, several at once", font(T_LABEL), p.dim);
+            let ib = Rect::from_min_size(pos2(im.min.x + 14.0, im.min.y + 52.0), vec2(im.width() - 28.0, 26.0));
+            if tap(ui, "home-import", ib, "Import media", false, p, T_BODY) {
+                act = Some(("file.import", json!({})));
+            }
+            ly += 86.0 + 10.0;
+
+            // Templates: the first few, and the rest in the right column.
+            let tp = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 124.0));
+            ui.painter().rect_filled(tp, 16.0, p.card);
+            ui.painter().text(pos2(tp.min.x + 14.0, tp.min.y + 12.0), Align2::LEFT_TOP, "Templates", font(14.0), p.text);
+            let all_r = Rect::from_min_size(pos2(tp.max.x - 74.0, tp.min.y + 6.0), vec2(64.0, 26.0));
+            if tap(ui, "home-see-all", all_r, "All templates", false, p, T_LABEL) {
+                HOME_TPL.store(1, Ordering::Relaxed);
+            }
+            let tw = (tp.width() - 28.0 - 12.0) / 3.0;
+            for (i, t) in templates.iter().take(3).enumerate() {
+                let cr = Rect::from_min_size(pos2(tp.min.x + 14.0 + i as f32 * (tw + 6.0), tp.min.y + 34.0), vec2(tw, 78.0));
+                let resp = ui.interact(cr, egui::Id::new(("nova-home-tpl", &t.id)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
+                let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 52.0));
+                match tpl_thumb(app, &ctx, &t.id) {
+                    Some(tex) => {
+                        ui.painter().image(tex.id(), thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    None => {
+                        ui.painter().rect_filled(thumb, 10.0, p.bg);
+                    }
+                }
+                ui.painter().text(pos2(cr.min.x, thumb.max.y + 6.0), Align2::LEFT_TOP, fit_text(&t.name, cr.width(), T_LABEL), font(T_LABEL), p.text);
+                if resp.clicked() {
+                    act = Some(("templates.create", json!({"id": &t.id})));
                 }
             }
-            if recents.is_empty() {
-                let (er, _) = ui.allocate_exact_size(vec2(w, 46.0), Sense::hover());
-                ui.painter().text(pos2(er.min.x + 2.0, er.center().y), Align2::LEFT_CENTER, "Nothing yet: projects you open show up here.", font(12.0), p.dim);
+
+            // The right column: drafts, or the templates you can start from.
+            let hdr = Rect::from_min_size(pos2(rx, rowr.min.y), vec2(right_w, 36.0));
+            let title = if tpl_view { "Templates" } else { "Drafts" };
+            ui.painter().text(pos2(hdr.min.x, hdr.center().y), Align2::LEFT_CENTER, title, font(15.0), p.text);
+            let sub = if tpl_view {
+                format!("{} to start from", templates.len())
             } else {
-                let cols = if wide { 4 } else { 2 };
-                let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
-                let take = if see_all { 12 } else { cols };
-                let hues = [Color32::from_rgb(138, 92, 255), Color32::from_rgb(214, 86, 140), Color32::from_rgb(63, 190, 160), Color32::from_rgb(90, 170, 240)];
-                let picked: Vec<&crate::panels::home::RecentEntry> = recents.iter().take(take).collect();
-                for line in picked.chunks(cols) {
-                    let (rr, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
-                    for (i, e) in line.iter().enumerate() {
-                        let cr = Rect::from_min_size(pos2(rr.min.x + i as f32 * (cw + 10.0), rr.min.y), vec2(cw, 58.0));
-                        let resp = ui.interact(cr, egui::Id::new(("nova-recent", e.index)), Sense::click());
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Recent: {}", e.name))));
-                        ui.painter().rect_filled(cr, 14.0, if resp.is_pointer_button_down_on() { p.card.gamma_multiply(1.3) } else { p.card });
-                        let th = Rect::from_min_size(cr.min + vec2(10.0, 9.0), vec2(40.0, 40.0));
-                        ui.painter().rect_filled(th, 10.0, hues[(e.index as usize) % hues.len()]);
-                        ui.painter().text(pos2(th.max.x + 10.0, cr.center().y - 8.0), Align2::LEFT_CENTER, fit_text(&e.name, cw - 74.0, 13.0), font(13.0), p.text);
-                        let hint = if e.exists { e.folder.as_str() } else { "File not found" };
-                        ui.painter().text(pos2(th.max.x + 10.0, cr.center().y + 10.0), Align2::LEFT_CENTER, fit_text(hint, cw - 74.0, 10.5), font(10.5), p.dim);
-                        if resp.clicked() {
-                            act = Some(("file.open", json!({"path": e.path})));
-                        }
+                format!("{} projects · autosaved", recents.len())
+            };
+            let sx = hdr.min.x + text_w(title, 15.0) + 10.0;
+            if hdr.max.x - sx > 90.0 {
+                ui.painter().text(pos2(sx, hdr.center().y), Align2::LEFT_CENTER, fit_text(&sub, hdr.max.x - sx - 200.0, T_LABEL), font(T_LABEL), p.dim);
+            }
+            let open_r = Rect::from_min_size(pos2(hdr.max.x - 92.0, hdr.center().y - 15.0), vec2(92.0, 30.0));
+            if tap(ui, "home-open", open_r, "Open project", false, p, T_BODY) {
+                act = Some(("file.open", json!({})));
+            }
+            if right_w > 470.0 {
+                let sort_r = Rect::from_min_size(pos2(open_r.min.x - 6.0 - 104.0, hdr.center().y - 15.0), vec2(104.0, 30.0));
+                let label = if tpl_view {
+                    "Drafts"
+                } else if by_name {
+                    "Sort: name"
+                } else {
+                    "Sort: last edited"
+                };
+                if tap(ui, "home-sort", sort_r, label, false, p, T_LABEL) {
+                    if tpl_view {
+                        HOME_TPL.store(0, Ordering::Relaxed);
+                    } else {
+                        HOME_SORT.store(u8::from(!by_name), Ordering::Relaxed);
                     }
                 }
             }
-            ui.add_space(12.0);
-
-            // START FROM A TEMPLATE
-            let (tr, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
-            ui.painter().text(pos2(tr.min.x + 2.0, tr.center().y), Align2::LEFT_CENTER, if wide { "START FROM A TEMPLATE" } else { "TEMPLATES" }, font(11.0), p.dim);
-            let cols = if wide { 4 } else { 2 };
-            let mut all = SEE_ALL_T.load(Ordering::Relaxed) == 1;
-            if !templates.is_empty() {
-                let all_r = Rect::from_min_size(pos2(tr.max.x - 88.0, tr.center().y - 24.0), vec2(88.0, 48.0));
-                let lr = ui.interact(all_r, egui::Id::new(("nova", "see-tpl")), Sense::click());
-                lr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("All templates")));
-                let shown = if all { format!("Show {cols}") } else { format!("All {}", templates.len()) };
-                ui.painter().text(pos2(all_r.max.x, all_r.center().y), Align2::RIGHT_CENTER, shown, font(11.5), p.accent);
-                if lr.clicked() {
-                    all = !all;
-                    SEE_ALL_T.store(u8::from(all), Ordering::Relaxed);
-                }
-            }
-            let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
-            let th = (cw * 9.0 / 16.0).clamp(70.0, 190.0);
-            let rows_n = if all { templates.len().div_ceil(cols) } else if wide { 2 } else { 3 };
-            let lines: Vec<&[effectcraft_engine::templates::TemplateInfo]> = templates.chunks(cols).take(rows_n.max(1)).collect();
-            for (li, line) in lines.iter().enumerate() {
-                let (rr, _) = ui.allocate_exact_size(vec2(w, th + 52.0), Sense::hover());
-                for (i, t) in line.iter().enumerate() {
-                    let cr = Rect::from_min_size(pos2(rr.min.x + i as f32 * (cw + 10.0), rr.min.y), vec2(cw, th + 46.0));
-                    let resp = ui.interact(cr, egui::Id::new(("nova-tpl", &t.id)), Sense::click());
+            let mut gy = rowr.min.y + 36.0;
+            if tpl_view {
+                for (i, t) in templates.iter().enumerate() {
+                    let cr = Rect::from_min_size(
+                        pos2(rx + (i % cols) as f32 * (card_w + 10.0), gy + (i / cols) as f32 * 108.0),
+                        vec2(card_w, 100.0),
+                    );
+                    let resp = ui.interact(cr, egui::Id::new(("nova-home-tplc", &t.id)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
-                    ui.painter().rect_filled(cr, 14.0, if resp.is_pointer_button_down_on() { p.card.gamma_multiply(1.3) } else { p.card });
-                    let ir = Rect::from_min_size(cr.min, vec2(cw, th));
+                    ui.painter().rect_filled(cr, 14.0, p.card);
+                    let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 62.0));
                     match tpl_thumb(app, &ctx, &t.id) {
                         Some(tex) => {
-                            ui.painter().image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                            ui.painter().image(tex.id(), thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                         }
                         None => {
-                            ui.painter().rect_filled(ir, 14.0, p.line);
+                            ui.painter().rect_filled(thumb, 14.0, p.bg);
                         }
                     }
-                    ui.painter().text(pos2(cr.min.x + 12.0, ir.max.y + 12.0), Align2::LEFT_TOP, fit_text(&t.name, cw - 24.0, 13.0), font(13.0), p.text);
-                    ui.painter().text(pos2(cr.min.x + 12.0, ir.max.y + 30.0), Align2::LEFT_TOP, format!("{}×{} · {:.0} s", t.width, t.height, t.duration), font(10.5), p.dim);
+                    ui.painter().text(pos2(cr.min.x + 12.0, thumb.max.y + 8.0), Align2::LEFT_TOP, fit_text(&t.name, cr.width() - 24.0, T_TITLE), font(T_TITLE), p.text);
+                    ui.painter().text(
+                        pos2(cr.min.x + 12.0, thumb.max.y + 24.0),
+                        Align2::LEFT_TOP,
+                        format!("{}×{} · {:.0} s", t.width, t.height, t.duration),
+                        font(T_LABEL),
+                        p.dim,
+                    );
                     if resp.clicked() {
-                        act = Some(("templates.create", json!({"id": t.id})));
+                        act = Some(("templates.create", json!({"id": &t.id})));
                     }
                 }
-                // On a tablet the grid keeps its shape with a + and a "More soon" cell.
-                if wide && !all && li + 1 == lines.len() && line.len() < cols {
-                    for i in line.len()..cols {
-                        let cr = Rect::from_min_size(pos2(rr.min.x + i as f32 * (cw + 10.0), rr.min.y), vec2(cw, th + 46.0));
-                        ui.painter().rect_filled(cr, 14.0, p.card.gamma_multiply(0.6));
-                        if i == line.len() {
-                            let c = cr.center();
-                            ui.painter().text(c, Align2::CENTER_CENTER, "+", font(24.0), p.dim);
-                        } else {
-                            ui.painter().text(cr.center(), Align2::CENTER_CENTER, "More soon", font(11.5), p.dim);
-                        }
+            } else if drafts.is_empty() {
+                let msg = if ql.is_empty() { "No drafts yet. Start blank, or import media." } else { "No draft matches that search." };
+                ui.painter().text(pos2(rx, gy + 8.0), Align2::LEFT_TOP, msg, font(T_BODY), p.dim);
+            } else {
+                for (i, e) in drafts.iter().enumerate() {
+                    let cr = Rect::from_min_size(
+                        pos2(rx + (i % cols) as f32 * (card_w + 10.0), gy + (i / cols) as f32 * 108.0),
+                        vec2(card_w, 100.0),
+                    );
+                    let resp = ui.interact(cr, egui::Id::new(("nova-draft", e.index)), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Open {}", e.name))));
+                    ui.painter().rect_filled(cr, 14.0, p.card);
+                    let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 62.0));
+                    ui.painter().rect_filled(thumb, 14.0, p.bg);
+                    ui.painter().text(thumb.center(), Align2::CENTER_CENTER, fit_text(&e.name, thumb.width() - 24.0, 14.0), font(14.0), p.dim);
+                    ui.painter().text(pos2(cr.min.x + 12.0, thumb.max.y + 8.0), Align2::LEFT_TOP, fit_text(&e.name, cr.width() - 24.0, T_TITLE), font(T_TITLE), p.text);
+                    let hint = if e.exists { e.folder.as_str() } else { "File not found" };
+                    ui.painter().text(pos2(cr.min.x + 12.0, thumb.max.y + 24.0), Align2::LEFT_TOP, fit_text(hint, cr.width() - 24.0, T_LABEL), font(T_LABEL), p.dim);
+                    if resp.clicked() {
+                        act = Some(("file.open", json!({"path": e.path.clone()})));
                     }
                 }
-                ui.add_space(10.0);
             }
-            ui.add_space(8.0);
-            let (fr, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+            ui.add_space(14.0);
+            let (fr, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
             ui.painter().text(
-                pos2(fr.min.x + 2.0, fr.min.y + 8.0),
+                pos2(fr.min.x + 2.0, fr.min.y + 6.0),
                 Align2::LEFT_TOP,
                 format!("{APP_NAME} {APP_VERSION} · free · no account"),
-                font(11.0),
+                font(T_LABEL),
                 p.dim,
             );
-            ui.add_space(20.0);
+            ui.add_space(16.0);
         });
     if let Some(page) = go_page {
         PAGE.store(page, Ordering::Relaxed);
@@ -3970,7 +4062,7 @@ mod nova_shell {
         hz.state_mut().ui.start_screen = true;
         hz.run_steps(4);
         shot(&mut hz, &format!("{tag}-home"));
-        for l in ["New project", "Open project", "New composition", "Settings"] {
+        for l in ["Start blank", "From template", "Import media", "Open project", "Settings"] {
             assert!(has(&hz, l), "home button missing: {l}");
         }
         let settings_nodes = hz.query_all_by_label("nova:Settings").count();
