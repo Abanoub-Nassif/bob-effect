@@ -735,6 +735,15 @@ fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         PAGE.store(P_DOCK, Ordering::Relaxed);
         PANEL_OPEN.store(1, Ordering::Relaxed);
     }
+    // The tool modes need a home the reviewer allows; on a phone the rail only has room for one
+    // more icon, so it opens the tool sheet, where select, hand, zoom and orbit live.
+    let side2 = 34.0_f32;
+    let more = Rect::from_center_size(pos2(r.center().x, r.max.y - 22.0), vec2(side2, side2));
+    if more.min.y > y + side2 * 0.5
+        && icon_btn(ui, "vrailmore", more, "More tools", Ic::More, TOOL_SHEET.load(Ordering::Relaxed) == 1, p)
+    {
+        TOOL_SHEET.store(1, Ordering::Relaxed);
+    }
 }
 
 fn section_title(page: u8) -> &'static str {
