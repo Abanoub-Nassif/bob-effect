@@ -724,7 +724,7 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // does not keep it at 36.
     let d = 40.0_f32.min(r.height() - 2.0).max(16.0);
     let play = Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d));
-    eprintln!("mockup fixture: play row rect={:?} d={} circle={:?}", r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
+    eprintln!("mockup fixture: screen={:?} play row rect={:?} d={} circle={:?}", ui.ctx().screen_rect(), r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
     let label = if playing { "Pause" } else { "Play" };
     let resp = ui.interact(play, egui::Id::new(("nova", "play")), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
@@ -1568,7 +1568,7 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
             0.0,
             Color32::from_rgb(30, 32, 36),
         );
-        eprintln!("mockup fixture: transport strip={:?} frame={:?} band={:?}", transport, frame, band);
+        eprintln!("mockup fixture: screen={:?} transport strip={:?} frame={:?} band={:?}", ui.ctx().screen_rect(), transport, frame, band);
         play_row(app, ui, transport, p);
         let rows_top = TL_RULER + TL_GAP;
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
