@@ -5279,13 +5279,13 @@ mod nova_shell {
                 // The drawing's word reads upright. The app's own text layers are built without a box
                 // (the engine sizes the layer to the glyphs and anchors it at its centre), so the box
                 // and its justify are what the fixture stops asking for here.
-                // Measured off r7-01: the drawing's word is 323 x 50 px. At size 131 / tracking 71 ours
-                // measured 208 x 54, and tracking is 1/1000 em per gap (71 * 131 / 1000 = 9.3 comp px,
-                // 21.8 screen px over five gaps), so our glyphs alone are 186.2 px wide at that size.
-                // Size 121 gives the drawing's 50px cap height, and with tracking left at 71 the run is
-                // 192 px; widening the layer on X to 168% reaches the drawing's 323 px with the same
-                // gaps. Tracking 532 would have reached the width too, but by spreading the letters.
-                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 121, "tracking": 71})),
+                // Measured off r7-01: the drawing's word ink is 323 x 50 px (x 634-956, y 285-334).
+                // Size 121 was chosen for the cap height on an earlier reading that turned out to be
+                // contaminated by the selection box: counted row by row, size 121 gives 37 rows of ink
+                // where the drawing has 50, so the size goes to 163 (121 * 50/37) and the X scale comes
+                // back from 168% to 124% (168 / 1.35) to keep the run 323 wide. The drawing's stroke is
+                // about twice ours at that cap height, so the text carries fauxBold.
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 163, "tracking": 71, "fauxBold": true})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": shape_name})),
             ];
             for (cmd, args) in steps {
@@ -5309,7 +5309,7 @@ mod nova_shell {
                 // is 323, so the glyphs are widened on X alone (168%) instead of opening the tracking.
                 // Measured off r7-01: the drawing's word ink runs 285-334px, ours 278-328, so the layer
                 // drops 15 comp px (7 screen px at this scale) onto the drawing's baseline.
-                ("TITLE", [960.0, 555.0, 0.0], [168.0, 100.0, 100.0]),
+                ("TITLE", [960.0, 555.0, 0.0], [124.0, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
                     .active_comp()
