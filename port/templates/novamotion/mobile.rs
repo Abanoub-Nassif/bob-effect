@@ -806,11 +806,11 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ("3D", Ic::Cube, P_EDIT, 0, ""),
         ("More", Ic::More, P_MORE, 255, ""),
     ];
-    let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 80.0), r.max);
+    let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 53.0), r.max);
     // The drawing's own geometry, measured off r7-01: the subtitle sits 45dp down, the first row
-    // starts at 80dp and the rows step 26dp, which puts all eleven on screen with the last one at
-    // the bottom. The step is the pitch exactly, so the child carries no item spacing of its own.
-    let pitch = 26.0_f32;
+    // starts at 53dp and the rows step 28.6dp, which puts all eleven on screen with the last one
+    // at the bottom. The step is the pitch exactly, so the child carries no item spacing of its own.
+    let pitch = 28.6_f32;
     let row_h = (pitch - 3.0).max(19.0);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("nova-dock-index"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
@@ -821,7 +821,11 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let (rowr, _) = ui.allocate_exact_size(vec2(w, row_h), Sense::hover());
             ui.add_space(pitch - row_h);
             let rr = Rect::from_min_size(pos2(rowr.min.x + 6.0, rowr.min.y), vec2((w - 12.0).max(20.0), row_h));
-            let on = PAGE.load(Ordering::Relaxed) == pg && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
+            // The preview is the editor with the dock still up, so the drawing's highlighted
+            // Transform row is the open one there too.
+            let cur = PAGE.load(Ordering::Relaxed);
+            let on = (cur == pg || (cur == P_PREVIEW && pg == P_EDIT && tab == 0))
+                && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
             let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
             let fill = if on {
