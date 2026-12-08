@@ -4854,6 +4854,47 @@ mod nova_shell {
         run_look(800.0, 1280.0, 2, "tablet-portrait");
     }
 
+    /// The design comparison: the mockup's own composition at the mockup's own screen sizes
+    /// (900x420 landscape, 390x844 portrait), so a pixel diff against the drawings means something.
+    #[test]
+    fn nova_shell_mockup_match() {
+        for (w, h, tag) in [(900.0_f32, 420.0_f32, "match-landscape"), (390.0, 844.0, "match-portrait")] {
+            let mut session = effectcraft_engine::Session::default();
+            session
+                .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "name": "Beach promo"}))
+                .expect("comp.new");
+            // Bottom of the stack first, so the layer order matches the drawing.
+            let steps: [(&str, serde_json::Value); 4] = [
+                ("layer.newSolid", json!({"color": "#2a5bd7", "width": 1920, "height": 1080, "name": "Footage A"})),
+                ("layer.newLight", json!({"name": "Light 1"})),
+                ("layer.newText", json!({"text": "TITLE", "name": "TITLE"})),
+                ("layer.newShape", json!({"kind": "rectangle", "name": "Shape Layer 1"})),
+            ];
+            for (cmd, args) in steps {
+                if let Err(e) = session.execute(cmd, args) {
+                    eprintln!("mockup fixture: {cmd} failed: {e}");
+                }
+            }
+            if let Err(e) = session.execute("time.set", json!({"time": 4.12})) {
+                eprintln!("mockup fixture: time.set failed: {e}");
+            }
+            let mut hz = egui_kittest::Harness::builder()
+                .with_size(vec2(w, h))
+                .with_pixels_per_point(2.0)
+                .with_context_setup(crate::framework::install_headless)
+                .build_eframe(|_| EffectcraftApp::new(session));
+            LAYOUT.store(1, Ordering::Relaxed);
+            PAGE.store(P_PREVIEW, Ordering::Relaxed);
+            SHEET.store(0, Ordering::Relaxed);
+            PANEL_OPEN.store(0, Ordering::Relaxed);
+            FULL_TL.store(0, Ordering::Relaxed);
+            FOCUS.store(0, Ordering::Relaxed);
+            hz.state_mut().ui.start_screen = false;
+            hz.run_steps(8);
+            shot(&mut hz, tag);
+        }
+    }
+
     /// The renders the design and crash reviews asked for: the closed portrait editor, the portrait
     /// sheet with the keyboard up, the landscape timeline with four and five layers, keyframes on a
     /// bar in both orientations, and a short landscape window.
