@@ -1642,6 +1642,28 @@ fn page_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) 
     }
 }
 
+/// Whether the selected layer has a Timeline switch on, by its switch key.
+fn switch_now(app: &EffectcraftApp, key: &str) -> bool {
+    let Some(ly) = app
+        .session
+        .state
+        .selected_layers
+        .first()
+        .copied()
+        .and_then(|l| app.session.active_comp().and_then(|c| c.layer(l)))
+    else {
+        return false;
+    };
+    match key {
+        "solo" => ly.switches.solo,
+        "lock" => ly.switches.locked,
+        "shy" => ly.switches.shy,
+        "motionBlur" => ly.switches.motion_blur,
+        "adjustment" => ly.switches.adjustment,
+        _ => ly.switches.guide,
+    }
+}
+
 /// One row of tools: select, hand, zoom, orbit, type, more, and the + that adds things.
 #[allow(dead_code)]
 fn tool_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
@@ -3973,7 +3995,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let full = FULL_TL.load(Ordering::Relaxed) == 1;
     let tl_label = if full { "Simple" } else { "Full" };
     let tl_hint = if full { "Back to the editor" } else { "Timeline on its own" };
-    let rows: [(&str, &str, &str, Ic, &str); 12] = [
+    let rows: [(&str, &str, &str, Ic, &str); 18] = [
         ("Save project", "file.save", "Save to this device", Ic::Save, "file.save"),
         ("Open project", "file.open", "Open a saved project", Ic::Open, "file.open"),
         ("New project", "file.newProject", "Start from scratch", Ic::New, "file.newProject"),
@@ -3986,6 +4008,14 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("Effect controls", "@fx", "The selected effect's settings", Ic::Effects, "@fx"),
         ("Text controls", "@text", "Type, font, size", Ic::Text, "@text"),
         ("Tools", "@tools", "Select, hand, zoom, orbit, type", Ic::Cursor, "@tools"),
+        // The Timeline switch columns, which used to sit in the property sheet: the drawing has no
+        // room for them there, so they live here where a phone can still reach them.
+        ("Solo", "@sw:solo", "Only this layer plays", Ic::Eye, "@sw:solo"),
+        ("Lock", "@sw:lock", "Keep the layer from being picked", Ic::Lock, "@sw:lock"),
+        ("Shy", "@sw:shy", "Hide the layer from the list", Ic::EyeOff, "@sw:shy"),
+        ("Motion blur", "@sw:motionBlur", "Blur the layer while it moves", Ic::Clock, "@sw:motionBlur"),
+        ("Adjustment", "@sw:adjustment", "Use the layer as an adjustment", Ic::Adjust, "@sw:adjustment"),
+        ("Guide", "@sw:guide", "Draw the layer as a guide only", Ic::Grid, "@sw:guide"),
     ];
     let per_col = if two { (rows.len() as f32 / 2.0).ceil() } else { rows.len() as f32 };
     let step = ((body.height() - 16.0) / per_col).clamp(26.0, 76.0);
@@ -4008,6 +4038,18 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
                     EDIT_TAB.store(2, Ordering::Relaxed);
                 }
                 "@tools" => TOOL_SHEET.store(1, Ordering::Relaxed),
+                c if c.starts_with("@sw:") => {
+                    let key = &c[4..];
+                    let on = switch_now(app, key);
+                    let picked: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
+                    if !picked.is_empty()
+                        && let Err(e) = app
+                            .session
+                            .execute("layer.setSwitch", json!({"layers": picked, "switch": key, "value": !on}))
+                    {
+                        app.ui.status = e;
+                    }
+                }
                 "@updates" => PAGE.store(P_UPDATES, Ordering::Relaxed),
                 "@about" => PAGE.store(P_ABOUT, Ordering::Relaxed),
                 "@commands" => PAGE.store(P_COMMANDS, Ordering::Relaxed),
