@@ -883,7 +883,8 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 ui.painter().rect_filled(Rect::from_min_size(pos2(rr.min.x, rr.min.y + 6.0), vec2(2.0, rr.height() - 12.0)), 1.0, p.accent);
             }
             draw_icon(ui, ic, pos2(rr.min.x + 16.0, rr.center().y), 13.0, if on { p.accent } else { p.dim });
-            bold_text(ui, pos2(rr.min.x + 30.0, rr.center().y + 2.0), Align2::LEFT_CENTER, label, T_BODY, p.text);
+            // The drawing sets the row labels medium and only the layer name bold.
+            ui.painter().text(pos2(rr.min.x + 30.0, rr.center().y + 2.0), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
             // The drawing carries a chevron on the open row only.
             if on {
                 draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 10.0, rr.center().y), 10.0, p.dim);
