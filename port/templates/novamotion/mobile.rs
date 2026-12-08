@@ -1533,13 +1533,9 @@ fn page_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) 
         return;
     }
     match page {
-        P_EDIT => {
-            // The drawing has no Layer / Effect controls / Text row. It stays for now because three
-            // shell tests navigate through it; removing it needs those tests moved to the chips.
-            let top = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
-            edit_tabs(app, ui, top);
-            edit_body(app, ui, Rect::from_min_max(pos2(r.min.x, top.max.y), r.max));
-        }
+        // No Layer / Effect controls / Text row: the drawing has none, and the chips plus the More
+        // page reach the transform, the effect controls and the text controls.
+        P_EDIT => edit_body(app, ui, r),
         P_EFFECTS => effects_tab(app, ui, r, p),
         P_MEDIA => media_tab(app, ui, r, p),
         P_MORE => more_page(app, ui, r, p),
@@ -3898,7 +3894,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let full = FULL_TL.load(Ordering::Relaxed) == 1;
     let tl_label = if full { "Simple" } else { "Full" };
     let tl_hint = if full { "Back to the editor" } else { "Timeline on its own" };
-    let rows: [(&str, &str, &str, Ic, &str); 10] = [
+    let rows: [(&str, &str, &str, Ic, &str); 11] = [
         ("Save project", "file.save", "Save to this device", Ic::Save, "file.save"),
         ("Open project", "file.open", "Open a saved project", Ic::Open, "file.open"),
         ("New project", "file.newProject", "Start from scratch", Ic::New, "file.newProject"),
@@ -3908,6 +3904,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("Updates", "@updates", "Version and new releases", Ic::Updates, "@updates"),
         ("About", "@about", "Credits and licenses", Ic::About, "@about"),
         ("All commands", "@commands", "Every menu command", Ic::Effects, "@commands"),
+        ("Effect controls", "@fx", "The selected effect's settings", Ic::Effects, "@fx"),
         ("Text controls", "@text", "Type, font, size", Ic::Text, "@text"),
     ];
     let per_col = if two { (rows.len() as f32 / 2.0).ceil() } else { rows.len() as f32 };
@@ -3922,6 +3919,10 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
                 "@full" => FULL_TL.store(if full { 0 } else { 1 }, Ordering::Relaxed),
                 "@render" => PAGE.store(P_EXPORT, Ordering::Relaxed),
                 "@settings" => PAGE.store(P_SETTINGS, Ordering::Relaxed),
+                "@fx" => {
+                    PAGE.store(P_EDIT, Ordering::Relaxed);
+                    EDIT_TAB.store(1, Ordering::Relaxed);
+                }
                 "@text" => {
                     PAGE.store(P_EDIT, Ordering::Relaxed);
                     EDIT_TAB.store(2, Ordering::Relaxed);
@@ -4488,6 +4489,7 @@ mod nova_shell {
         if click_if(&mut hz, "Properties") {
             shot(&mut hz, &format!("{tag}-edit-sliders"));
             assert!(!hz.state().session.state.selected_layers.is_empty(), "no layer selected in Properties");
+            click(&mut hz, "More");
             click(&mut hz, "Effect controls");
             shot(&mut hz, &format!("{tag}-edit-fx"));
             assert!(has(&hz, "fx"), "Effect controls did not list the applied effect");
@@ -4717,7 +4719,7 @@ mod nova_shell {
         let lid = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
         click(&mut hz, "Properties");
         click(&mut hz, "Properties");
-        let tab = { hz.get_by_label("nova:Layer").rect() };
+        let tab = { hz.get_by_label("nova:Transform").rect() };
         let band = (tab.max.y + 6.0, 892.0 - 112.0);
         // The blending row's label carries the mode, so scroll to it by prefix.
         fn into_view_prefix(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str, band: (f32, f32)) {
@@ -4806,7 +4808,7 @@ mod nova_shell {
         shot(&mut hz, "phone-portrait-3d-layer-off");
         assert!(has(&hz, "3D layer: Off"), "the Properties panel has no 3D switch");
         // The 3D card sits under the transform rows, at the bottom of a scrolling panel.
-        let tab = { hz.get_by_label("nova:Layer").rect() };
+        let tab = { hz.get_by_label("nova:Transform").rect() };
         let band = (tab.max.y + 6.0, 892.0 - 112.0);
         into_view(&mut hz, "nova:3D layer: Off", band);
         let is_3d = |a: &EffectcraftApp| a.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
@@ -4992,6 +4994,19 @@ mod nova_shell {
                     if let Err(e) = session.execute("layer.setSwitch", json!({"layers": [lid], "switch": "3d", "value": false})) {
                         eprintln!("mockup fixture: 3d switch off on {name} failed: {e}");
                     }
+                }
+            }
+            if let Some(lid) = session
+                .active_comp()
+                .and_then(|c| c.layers.iter().find(|l| l.name == "Shape 1").map(|l| l.id.0))
+            {
+                // The drawing's ring, through the command the header's Fill/Stroke control runs:
+                // no fill, a radial gradient stroke wide enough to read as a ring.
+                if let Err(e) = session.execute(
+                    "shape.fillStroke",
+                    json!({"layers": [lid], "fillType": "none", "strokeType": "radial", "strokeWidth": 120}),
+                ) {
+                    eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
             }
             let shape = session
