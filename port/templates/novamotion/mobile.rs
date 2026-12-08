@@ -5009,6 +5009,12 @@ mod nova_shell {
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
+                // The gradient's stops are set with prop.set on the paint property; the log names
+                // the property so the fixture can address it instead of guessing.
+                if let Ok(v) = session.execute("prop.get", json!({"layer": lid, "path": "contents"})) {
+                    let text = v.to_string();
+                    eprintln!("mockup fixture: shape contents = {}", &text[..text.len().min(900)]);
+                }
             }
             let shape = session
                 .active_comp()
