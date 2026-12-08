@@ -202,10 +202,7 @@ const FRAME_W: f32 = 366.0;
 // the band's top edge at y=514, so the frame is bottom-aligned to the band rather than pinned under
 // the bar. 206 left it 3dp too tall and 10dp too high.
 const FRAME_H: f32 = 203.0;
-// Measured off r7-01: the band's transport strip runs 528 to 593 (65px at 1800 scale, 36.5dp), and
-// the play circle inside it is 68px, 38dp. At 34dp the strip clamped the circle to 32dp and our
-// button read 64px, so the strip comes up to 40dp and the circle fills it at 38.
-const TRANSPORT_H: f32 = 40.0;
+const TRANSPORT_H: f32 = 34.0;
 const TRANSPORT_P: f32 = 44.0;
 
 fn pal(_app: &EffectcraftApp) -> Pal {
