@@ -5411,13 +5411,15 @@ mod nova_shell {
                     let text = v.to_string();
                     eprintln!("mockup fixture: shape tree = {}", &text[..text.len().min(1400)]);
                 }
-                // The gradient's start and end are what decide where the ramp is spent: measured on the
-                // top arc our colours change across x 740-860 (120px) where the drawing's span 693-925
-                // (232px), because the default end point does not grow with the ellipse. Both ends are
-                // set to the ellipse's own half width here, and read back so the log shows the convention.
+                // The gradient's start and end are what decide where the ramp is spent. They are set
+                // when the paint is created, from the path's bounds at that moment (a 300px ellipse
+                // here, so a 300-unit run), and resizing the ellipse afterwards leaves them alone. On
+                // screen those 300 units came out as 120px (x 740-860), and the drawing spends its
+                // hues across 232px, so 232/120 * 300 = 580 units: +-290 either side of the centre.
+                // Read back so the log shows the convention the property uses.
                 for (path, v) in [
-                    ("contents/group/contents/gstroke/start", json!([-312.0, 0.0])),
-                    ("contents/group/contents/gstroke/end", json!([312.0, 0.0])),
+                    ("contents/group/contents/gstroke/start", json!([-290.0, 0.0])),
+                    ("contents/group/contents/gstroke/end", json!([290.0, 0.0])),
                 ] {
                     if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
                         eprintln!("mockup fixture: {path} failed: {e}");
