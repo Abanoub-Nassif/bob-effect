@@ -5415,11 +5415,16 @@ mod nova_shell {
                     (
                         "contents/group/contents/gstroke/colors",
                         json!({"colors": [
-                            [0.0, [0.36, 0.78, 0.90, 1.0]],
-                            [0.25, [0.28, 0.44, 0.88, 1.0]],
-                            [0.5, [0.78, 0.80, 0.84, 1.0]],
-                            [0.75, [0.88, 0.40, 0.55, 1.0]],
-                            [1.0, [0.95, 0.62, 0.26, 1.0]],
+                            // Sampled off r7-01 at the band's mid radius (121.5px from the centre at
+                            // 808,309.5), walking the top arc from the left: 210, 240, 270, 300 and 15
+                            // degrees. These are the drawing's own values, so the ring keeps its muted
+                            // pastel strength instead of the vivid cyan-to-orange of a named ramp. A
+                            // linear ramp cannot also carry the blue the drawing has along the bottom.
+                            [0.0, [0.176, 0.475, 0.518, 1.0]],
+                            [0.25, [0.306, 0.400, 0.471, 1.0]],
+                            [0.5, [0.431, 0.322, 0.420, 1.0]],
+                            [0.75, [0.553, 0.251, 0.373, 1.0]],
+                            [1.0, [0.557, 0.400, 0.216, 1.0]],
                         ], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
                     ),
                 ] {
