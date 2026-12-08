@@ -5265,6 +5265,11 @@ mod nova_shell {
                             eprintln!("mockup fixture: {path} on {name} failed: {e}");
                         }
                     }
+                    // The drawing's picture has no 3D axis gizmo over it, and the viewer draws one
+                    // on any 3D layer, so the fixture's layers are switched out of 3D.
+                    if let Err(e) = session.execute("layer.switch", json!({"layers": [lid], "switch": "threeD", "value": false})) {
+                        eprintln!("mockup fixture: threeD off on {name} failed: {e}");
+                    }
                     // The drawing's blend row reads Screen for the selected layer.
                     if let Err(e) = session.execute(
                         "layer.setBlendMode",
