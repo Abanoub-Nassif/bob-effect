@@ -5117,6 +5117,19 @@ mod nova_shell {
                 std::thread::sleep(std::time::Duration::from_millis(8));
             }
             hz.run_steps(4);
+            // The drawing has the Shape layer selected and no gizmo over the picture. Assert the
+            // selection after the pump, so no UI pass can leave the light selected and draw its
+            // axis arrows over the frame.
+            if let Some(id) = shape {
+                hz.state_mut().session.state.selected_layers = vec![effectcraft_engine::project::LayerId(id)];
+            }
+            hz.run_steps(2);
+            eprintln!(
+                "mockup fixture [{}]: selected={:?} layers={:?}",
+                tag,
+                hz.state().session.state.selected_layers.iter().map(|l| l.0).collect::<Vec<_>>(),
+                hz.state().session.active_comp().map(|c| c.layers.iter().map(|l| (l.name.clone(), l.id.0)).collect::<Vec<_>>()).unwrap_or_default()
+            );
             if let Some(c) = hz.state().session.active_comp() {
                 let t = effectcraft_time::Tick::from_seconds_f64(4.12);
                 for l in &c.layers {
