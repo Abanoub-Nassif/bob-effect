@@ -3425,7 +3425,18 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                 HOME_TPL.store(1, Ordering::Relaxed);
             }
             let tw = (tp.width() - 28.0 - 12.0) / 3.0;
-            for (i, t) in templates.iter().take(3).enumerate() {
+            if tpl_view {
+                // Every template is on the right. Drawing the first three here as well would put
+                // two cards with the same name on the screen.
+                ui.painter().text(
+                    pos2(tp.min.x + 14.0, tp.min.y + 44.0),
+                    Align2::LEFT_TOP,
+                    format!("All {} templates are on the right", templates.len()),
+                    font(T_LABEL),
+                    p.dim,
+                );
+            }
+            for (i, t) in templates.iter().take(if tpl_view { 0 } else { 3 }).enumerate() {
                 let cr = Rect::from_min_size(pos2(tp.min.x + 14.0 + i as f32 * (tw + 6.0), tp.min.y + 34.0), vec2(tw, 78.0));
                 let resp = ui.interact(cr, egui::Id::new(("nova-home-tpl", &t.id)), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
@@ -3453,7 +3464,8 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             let sub = if tpl_view {
                 format!("{} to start from", templates.len())
             } else {
-                format!("{} projects · autosaved", recents.len())
+                let n = recents.len();
+                format!("{} project{} · autosaved", n, if n == 1 { "" } else { "s" })
             };
             let sx = hdr.min.x + text_w(title, 15.0) + 10.0;
             if hdr.max.x - sx > 90.0 {
