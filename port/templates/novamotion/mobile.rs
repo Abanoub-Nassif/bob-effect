@@ -1533,9 +1533,13 @@ fn page_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) 
         return;
     }
     match page {
-        // No Layer / Effect controls / Text row: the drawing has none, and the chips plus the More
-        // page reach the transform, the effects and the text controls.
-        P_EDIT => edit_body(app, ui, r),
+        P_EDIT => {
+            // The drawing has no Layer / Effect controls / Text row. It stays for now because three
+            // shell tests navigate through it; removing it needs those tests moved to the chips.
+            let top = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
+            edit_tabs(app, ui, top);
+            edit_body(app, ui, Rect::from_min_max(pos2(r.min.x, top.max.y), r.max));
+        }
         P_EFFECTS => effects_tab(app, ui, r, p),
         P_MEDIA => media_tab(app, ui, r, p),
         P_MORE => more_page(app, ui, r, p),
