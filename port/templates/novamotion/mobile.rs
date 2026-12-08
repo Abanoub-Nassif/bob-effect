@@ -245,6 +245,7 @@ enum Ic {
     Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
     Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff, Diamond, Chevron, Grid,
     Target, Bracket, Clock, DotLine, Beam, Wave, Brush, MaskBox, Overlap,
+    CornerSquare, Grid4, ZoomIn,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -256,6 +257,38 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
     let at = |x: f32, y: f32| pos2(c.x + x * u, c.y + y * u);
     let poly = |v: &[(f32, f32)]| v.iter().map(|(x, y)| at(*x, *y)).collect::<Vec<_>>();
     match ic {
+        // The drawing's rail glyphs: a dashed-corner viewfinder, a four-square grid, and a
+        // magnifier with a plus. They are its own icon set, not a recolour of ours.
+        Ic::CornerSquare => {
+            for sx in [-1.0_f32, 1.0] {
+                for sy in [-1.0_f32, 1.0] {
+                    for (a, b) in [(0.30, 0.62), (0.74, 0.95)] {
+                        pt.line_segment([at(0.95 * sx, a * sy), at(0.95 * sx, b * sy)], st);
+                        pt.line_segment([at(a * sx, 0.95 * sy), at(b * sx, 0.95 * sy)], st);
+                    }
+                }
+            }
+        }
+        Ic::Grid4 => {
+            for sx in [-1.0_f32, 1.0] {
+                for sy in [-1.0_f32, 1.0] {
+                    let ctr = at(0.44 * sx, 0.44 * sy);
+                    pt.rect_stroke(
+                        egui::Rect::from_center_size(ctr, vec2(u * 0.62, u * 0.62)),
+                        u * 0.10,
+                        st,
+                        egui::StrokeKind::Middle,
+                    );
+                }
+            }
+        }
+        Ic::ZoomIn => {
+            let cc = at(-0.18, -0.18);
+            pt.circle_stroke(cc, u * 0.62, st);
+            pt.line_segment([at(0.28, 0.28), at(0.92, 0.92)], st);
+            pt.line_segment([pos2(cc.x - u * 0.30, cc.y), pos2(cc.x + u * 0.30, cc.y)], st);
+            pt.line_segment([pos2(cc.x, cc.y - u * 0.30), pos2(cc.x, cc.y + u * 0.30)], st);
+        }
         Ic::Preview => {
             pt.add(Shape::convex_polygon(poly(&[(-0.45, -0.7), (-0.45, 0.7), (0.75, 0.0)]), col, Stroke::NONE));
         }
@@ -791,19 +824,19 @@ fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let mut y = r.min.y + 6.0 + side * 0.5;
     // Fullscreen first, the way the mockup's rail starts: the picture alone, transport and all.
     let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-expand", rr, "Fullscreen preview", Ic::Expand, false, p) {
+    if icon_btn(ui, "vrail-expand", rr, "Fullscreen preview", Ic::CornerSquare, false, p) {
         let on = FOCUS.load(Ordering::Relaxed) == 1;
         FOCUS.store(if on { 0 } else { 1 }, Ordering::Relaxed);
     }
     y += side + 4.0;
     let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-grid", rr, "Grid", Ic::Grid, false, p) {
+    if icon_btn(ui, "vrail-grid", rr, "Grid", Ic::Grid4, false, p) {
         let on = GRID.load(Ordering::Relaxed) == 1;
         GRID.store(if on { 0 } else { 1 }, Ordering::Relaxed);
     }
     y += side + 4.0;
     let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-zoom", rr, "Fit timeline", Ic::Zoom, false, p) {
+    if icon_btn(ui, "vrail-zoom", rr, "Fit timeline", Ic::ZoomIn, false, p) {
         TL_ZOOM.store(100, Ordering::Relaxed);
     }
     y += side + 4.0;
@@ -5229,8 +5262,11 @@ mod nova_shell {
     fn nova_shell_mockup_match() {
         for (w, h, tag) in [(900.0_f32, 420.0_f32, "match-landscape"), (390.0, 844.0, "match-portrait")] {
             let mut session = effectcraft_engine::Session::default();
+            // Measured off r7-01: the drawing's transport reads 0:04.12 / 0:12.40. At 24fps 12.4s is
+            // 297.6 frames, so the comp stores 12.4167 and the line prints 12.41; at 25fps both
+            // 12.4s and 4.12s are whole frames (310 and 103) and print as the drawing has them.
             session
-                .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "name": "Beach promo", "background": "#05070c"}))
+                .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "fps": 25, "name": "Beach promo", "background": "#05070c"}))
                 .expect("comp.new");
             // Measured off the drawings: r7-01 names the shape layer "Shape Layer 1", r7-02 names
             // it "Shape 1" in the layer row and on its bar, so each fixture uses its own drawing's.
@@ -5242,10 +5278,12 @@ mod nova_shell {
                 // The drawing's word reads upright. The app's own text layers are built without a box
                 // (the engine sizes the layer to the glyphs and anchors it at its centre), so the box
                 // and its justify are what the fixture stops asking for here.
-                // Measured off r7-01: the drawing's word is 323 x 50 px (866 x 134 comp px), ours 248 x 65 at
-                // size 170, so the size comes down to 131 to match the cap height and the tracking opens
-                // the 354 comp px the drawing has between the first and last letter.
-                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 131, "tracking": 71})),
+                // Measured off r7-01: the drawing's word is 323 x 50 px. At size 131 / tracking 71 ours
+                // measured 208 x 54, and tracking is 1/1000 em per gap (71 * 131 / 1000 = 9.3 comp px,
+                // 21.8 screen px over five gaps), so our glyphs alone are 186.2 px wide at that size.
+                // Size 121 gives the drawing's 50px cap height and 172 px of glyphs; reaching 323 needs
+                // 151 px over five gaps = 64.4 comp px each = tracking 532 at size 121.
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 121, "tracking": 532})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": shape_name})),
             ];
             for (cmd, args) in steps {
@@ -5372,7 +5410,13 @@ mod nova_shell {
                     ("contents/group/contents/ellipse/size", json!([649.0, 649.0])),
                     (
                         "contents/group/contents/gstroke/colors",
-                        json!({"colors": [[0.0, [0.30, 0.72, 0.75, 1.0]], [0.5, [0.62, 0.64, 0.68, 1.0]], [1.0, [0.95, 0.55, 0.25, 1.0]]], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
+                        json!({"colors": [
+                            [0.0, [0.36, 0.78, 0.90, 1.0]],
+                            [0.25, [0.28, 0.44, 0.88, 1.0]],
+                            [0.5, [0.78, 0.80, 0.84, 1.0]],
+                            [0.75, [0.88, 0.40, 0.55, 1.0]],
+                            [1.0, [0.95, 0.62, 0.26, 1.0]],
+                        ], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
                     ),
                 ] {
                     if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
