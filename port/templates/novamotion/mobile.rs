@@ -963,7 +963,14 @@ fn editor(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal, 
         Look::Tablet if body.width() >= 700.0 => tablet_shell(app, ui, body, page, p),
         _ => {
             if body.width() > body.height() * 1.05 {
-                landscape_shell(app, ui, body, page, p)
+                // A short landscape window cannot hold the rail, the stage and the dock side by
+                // side: the panel becomes the bottom sheet instead of covering the picture and the
+                // timeline.
+                if body.height() < 360.0 {
+                    portrait_shell(app, ui, body, page, p)
+                } else {
+                    landscape_shell(app, ui, body, page, p)
+                }
             } else {
                 portrait_shell(app, ui, body, page, p)
             }
