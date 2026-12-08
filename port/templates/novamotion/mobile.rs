@@ -857,7 +857,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // Measured off r7-01: the subtitle sits 28dp below the dock top, not 45dp.
     // Measured off r7-01: the subtitle's ink is 14px (7dp) in (94,102,119). Ours was 12px and
     // lighter (118,126,145); the top of the line was already in the right place.
-    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 27.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 14.0, 9.5), font(9.5), Color32::from_rgb(94, 102, 119));
+    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 27.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 8.0, 9.0), font(9.0), Color32::from_rgb(94, 102, 119));
     let rows: [(&str, Ic, u8, u8, &str); 11] = [
         ("Transform", Ic::Edit, P_EDIT, 0, ""),
         ("Keyframes", Ic::DotLine, P_EDIT, 0, ""),
@@ -2683,12 +2683,8 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 blend_next = true;
             }
         }
-        // A keyframe on each transform property at the playhead (Animation ▸ Add Keyframe).
-        {
-            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
-            ui.add_space(6.0);
-            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "KEYFRAMES", font(11.0), p.dim);
-        }
+        // A keyframe on each transform property at the playhead (Animation ▸ Add Keyframe). The
+        // drawing has no KEYFRAMES caption above the row, so neither does this.
         let kf_names = ["Key Position", "Key Scale", "Key Rotation", "Key Opacity"];
         let kf_props = ["position", "scale", "rotation", "opacity"];
         let kf_labels: Vec<String> = kf_names.iter().map(|n| (*n).to_string()).collect();
