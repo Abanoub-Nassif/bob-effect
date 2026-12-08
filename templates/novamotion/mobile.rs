@@ -980,7 +980,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     let strip_h = 48.0;
     let tl_h = TL_H.min((h * 0.34).max(88.0));
     let sheet_min = if open {
-        let want = match page {
+        let want: f32 = match page {
             P_EDIT => 500.0,
             P_EFFECTS | P_MEDIA => 420.0,
             P_MORE => 400.0,
@@ -3353,7 +3353,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             let count = if tpl_view { templates.len() } else { drafts.len() };
             let rows_n = (count + cols - 1) / cols.max(1);
             let grid_h = rows_n as f32 * 108.0;
-            let left_h = 132.0 + 10.0 + 86.0 + 10.0 + 124.0;
+            let left_h: f32 = 132.0 + 10.0 + 86.0 + 10.0 + 124.0;
             let right_h = 36.0 + grid_h.max(64.0);
             let body_h = if wide { left_h.max(right_h) } else { left_h + 14.0 + right_h };
             let (rowr, _) = ui.allocate_exact_size(vec2(w, body_h), Sense::hover());
