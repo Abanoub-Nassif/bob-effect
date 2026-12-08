@@ -206,6 +206,14 @@ fn font(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
+/// A heavier draw of the same text. The shell draws with the system font set, and replacing that
+/// set to add a bold family would take the Android fallbacks away from every glyph in the app, so
+/// the weight comes from drawing the run twice a fraction of a pixel apart instead.
+fn bold_text(ui: &Ui, pos: egui::Pos2, align: Align2, text: &str, size: f32, col: Color32) {
+    ui.painter().text(pos2(pos.x + 0.7, pos.y), align, text, font(size), col);
+    ui.painter().text(pos, align, text, font(size), col);
+}
+
 /// A flat touch button; returns true when tapped.
 fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32) -> bool {
     let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
@@ -222,7 +230,7 @@ enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
     Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
     Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff, Diamond, Chevron, Grid,
-    Target, Bracket, Clock, DotLine, Beam, Wave, Brush,
+    Target, Bracket, Clock, DotLine, Beam, Wave, Brush, MaskBox, Overlap,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -270,6 +278,17 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
             pt.line_segment([at(0.0, -0.85), at(0.0, 0.85)], st);
             pt.line_segment([at(-0.5, -0.85), at(0.5, -0.85)], st);
             pt.line_segment([at(-0.5, 0.85), at(0.5, 0.85)], st);
+        }
+        // The drawing's mask mark: a square with an inner square.
+        Ic::MaskBox => {
+            pt.rect_stroke(egui::Rect::from_center_size(c, vec2(u * 1.75, u * 1.75)), 2.0, st, egui::StrokeKind::Inside);
+            pt.rect_stroke(egui::Rect::from_center_size(c, vec2(u * 0.95, u * 0.95)), 2.0, st, egui::StrokeKind::Inside);
+        }
+        // The drawing's blend mark: two overlapping rounded squares.
+        Ic::Overlap => {
+            let r = vec2(u * 1.3, u * 1.3);
+            pt.rect_stroke(egui::Rect::from_center_size(pos2(c.x - u * 0.35, c.y - u * 0.35), r), u * 0.3, st, egui::StrokeKind::Inside);
+            pt.rect_stroke(egui::Rect::from_center_size(pos2(c.x + u * 0.35, c.y + u * 0.35), r), u * 0.3, st, egui::StrokeKind::Inside);
         }
         // The drawing's brush mark: a handle and a head.
         Ic::Brush => {
@@ -810,7 +829,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         let d = (ly.out_point.seconds() - ly.in_point.seconds()).max(0.0);
         meta = format!("{} · {:.1} s · selected", layer_look(ly).1, d);
     }
-    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 10.0), Align2::LEFT_TOP, fit_text(&name, r.width() - 24.0, T_TITLE), font(T_TITLE), p.text);
+    bold_text(ui, pos2(r.min.x + 12.0, r.min.y + 10.0), Align2::LEFT_TOP, &fit_text(&name, r.width() - 24.0, T_TITLE), T_TITLE, p.text);
     // The drawing fits "Shape · 12.4 s · selected" on this line, so the subtitle is set a step
     // smaller than a label rather than truncated.
     let meta_size = T_LABEL - 1.0;
@@ -820,9 +839,9 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ("Transform", Ic::Edit, P_EDIT, 0, ""),
         ("Keyframes", Ic::DotLine, P_EDIT, 0, ""),
         ("Effects", Ic::Beam, P_EFFECTS, 255, ""),
-        ("Mask", Ic::Bracket, P_EDIT, 0, ""),
+        ("Mask", Ic::MaskBox, P_EDIT, 0, ""),
         ("Text", Ic::Text, P_EDIT, 2, ""),
-        ("Blend & matte", Ic::Layers, P_EDIT, 0, ""),
+        ("Blend & matte", Ic::Overlap, P_EDIT, 0, ""),
         ("Colour", Ic::Adjust, P_EFFECTS, 255, "Color Correction"),
         ("Audio", Ic::Wave, P_EFFECTS, 255, "Audio"),
         ("Speed", Ic::Clock, P_EFFECTS, 255, "Time"),
@@ -864,7 +883,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 ui.painter().rect_filled(Rect::from_min_size(pos2(rr.min.x, rr.min.y + 6.0), vec2(2.0, rr.height() - 12.0)), 1.0, p.accent);
             }
             draw_icon(ui, ic, pos2(rr.min.x + 16.0, rr.center().y), 13.0, if on { p.accent } else { p.dim });
-            ui.painter().text(pos2(rr.min.x + 30.0, rr.center().y + 2.0), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
+            bold_text(ui, pos2(rr.min.x + 30.0, rr.center().y + 2.0), Align2::LEFT_CENTER, label, T_BODY, p.text);
             // The drawing carries a chevron on the open row only.
             if on {
                 draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 10.0, rr.center().y), 10.0, p.dim);
