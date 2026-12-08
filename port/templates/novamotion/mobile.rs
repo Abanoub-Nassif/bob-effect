@@ -4904,6 +4904,18 @@ mod nova_shell {
                     eprintln!("mockup fixture: {cmd} failed: {e}");
                 }
             }
+            // The drawing shows two keyframes on the TITLE bar; give it two so the bar draws them.
+            if let Some(lid) = session
+                .active_comp()
+                .and_then(|c| c.layers.iter().find(|l| l.name == "TITLE").map(|l| l.id.0))
+            {
+                for (t, v) in [(2.6_f64, 0.0_f64), (5.6, 100.0)] {
+                    let _ = session.execute("time.set", json!({"time": t}));
+                    if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": "transform/opacity", "value": v})) {
+                        eprintln!("mockup fixture: keyframe at {t}s failed: {e}");
+                    }
+                }
+            }
             if let Err(e) = session.execute("time.set", json!({"time": 4.12})) {
                 eprintln!("mockup fixture: time.set failed: {e}");
             }
