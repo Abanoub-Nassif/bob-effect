@@ -728,6 +728,12 @@ elif app == "effectcraft":
         "    // The name lives in the app's top bar, not in a chip over the picture.\n",
     ):
         fixed.append("crates/ui-egui/src/panels/viewer.rs (no comp-name chip)")
+    if fix(
+        "crates/ui-egui/src/panels/viewer.rs",
+        "    let nav_h = if super::precomp::has_flow(app) { 0.0 } else { 24.0 };\n",
+        "    // No navigator bar over the picture: the app's top bar carries the composition's name.\n    let nav_h = 0.0_f32;\n",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer.rs (no navigator bar)")
     # 0. Allow unsafe code in workspace for hardware surface interop.
     if fix(
         "Cargo.toml",
