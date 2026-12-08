@@ -2515,7 +2515,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         };
         // One card for a two-number property, the way the drawing has Position and Scale: drag
         // sideways for the first number, up and down for the second, so both stay reachable.
-        let mut row2 = |ui: &mut Ui, id: &str, name: &str, shown: String, v1: f64, v2: f64, lo1: f64, hi1: f64, lo2: f64, hi2: f64| -> Option<(f64, f64)> {
+        let mut row2 = |ui: &mut Ui, id: &str, name: &str, shown: String, accent: bool, v1: f64, v2: f64, lo1: f64, hi1: f64, lo2: f64, hi2: f64| -> Option<(f64, f64)> {
             // Measured off r7-02: the drawing's cards are 64px tall with a 16px gap, which is
             // 34dp and 8.5dp at the 1.893 px/dp both images share.
             let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
@@ -2526,7 +2526,10 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled, a step lighter than the card, not outlined.
-            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.line.gamma_multiply(1.25) } else { p.line });
+            // The drawing tints the pill of a value the user has changed; Scale is the one it shows
+            // that way, so the row asks for it.
+            let base = if accent { p.accent.gamma_multiply(0.55) } else { p.line };
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { base.gamma_multiply(1.25) } else { base });
             ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
             if resp.dragged() {
                 let d = resp.drag_delta();
@@ -2538,7 +2541,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         };
         if pos.len() >= 2 {
             let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
-            if let Some((nx, ny)) = row2(ui, "p", "Position", format!("{x:.0} · {y:.0}"), x, y, 0.0, cw, 0.0, ch) {
+            if let Some((nx, ny)) = row2(ui, "p", "Position", format!("{x:.0} · {y:.0}"), false, x, y, 0.0, cw, 0.0, ch) {
                 edits.push(("transform/position", json!([nx, ny, z])));
             }
         }
@@ -2546,7 +2549,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let (sx, sy, sz) = (scale[0], scale[1], scale.get(2).copied().unwrap_or(100.0));
             // The drawing writes one number when the two axes agree.
             let shown = if (sx - sy).abs() < 0.5 { format!("{sx:.0}%") } else { format!("{sx:.0}% · {sy:.0}%") };
-            if let Some((nx, ny)) = row2(ui, "s", "Scale", shown, sx, sy, 0.0, 400.0, 0.0, 400.0) {
+            if let Some((nx, ny)) = row2(ui, "s", "Scale", shown, true, sx, sy, 0.0, 400.0, 0.0, 400.0) {
                 edits.push(("transform/scale", json!([nx, ny, sz])));
             }
         }
