@@ -839,14 +839,14 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     // Measured off r7-01: the name's ink is 20px (10dp) tall, which is a 14dp face; T_TITLE set it
     // 30% larger and 4px lower than the drawing.
-    bold_text(ui, pos2(r.min.x + 12.0, r.min.y + 8.0), Align2::LEFT_TOP, &fit_text(&name, r.width() - 24.0, 14.0), 14.0, p.text);
+    bold_text(ui, pos2(r.min.x + 12.0, r.min.y + 8.0), Align2::LEFT_TOP, &fit_text(&name, r.width() - 24.0, 10.5), 10.5, p.text);
     // The drawing fits "Shape · 12.4 s · selected" on this line, so the subtitle is set a step
     // smaller than a label rather than truncated.
     let meta_size = T_LABEL - 1.0;
     // Measured off r7-01: the subtitle sits 28dp below the dock top, not 45dp.
     // Measured off r7-01: the subtitle's ink is 14px (7dp) in (94,102,119). Ours was 12px and
     // lighter (118,126,145); the top of the line was already in the right place.
-    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 28.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 20.0, 11.0), font(11.0), Color32::from_rgb(94, 102, 119));
+    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 27.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 20.0, 9.5), font(9.5), Color32::from_rgb(94, 102, 119));
     let rows: [(&str, Ic, u8, u8, &str); 11] = [
         ("Transform", Ic::Edit, P_EDIT, 0, ""),
         ("Keyframes", Ic::DotLine, P_EDIT, 0, ""),
