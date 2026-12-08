@@ -167,6 +167,8 @@ const LAYERCOL_L: f32 = 124.0;
 const LAYERCOL_P: f32 = 104.0;
 const LAYERCOL_T: f32 = 190.0;
 const TL_H: f32 = 150.0;
+/// The landscape timeline: three whole 28px rows under the ruler and nothing left over.
+const TL_H_LAND: f32 = 118.0;
 const TL_H_TABLET: f32 = 214.0;
 const RAIL_T: f32 = 52.0;
 const FRAME_T_W: f32 = 600.0;
@@ -1190,7 +1192,7 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     }
     let transport = Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), TRANSPORT_H));
     play_row(app, ui, transport, p, true);
-    let band_h = (body.max.y - transport.max.y - 8.0).clamp(64.0, TL_H);
+    let band_h = (body.max.y - transport.max.y - 8.0).clamp(64.0, TL_H_LAND);
     let band = Rect::from_min_max(pos2(view.max.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
     let rows_top = TL_RULER + TL_GAP;
     layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_L, band.max.y)), p, rows_top, TL_ROW);
