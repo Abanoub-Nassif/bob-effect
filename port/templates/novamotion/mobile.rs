@@ -144,7 +144,10 @@ struct Pal {
 
 // The approved spec's tokens. The shell uses these directly so it looks the same whatever theme
 // the engine hands over.
-const C_BG: Color32 = Color32::from_rgb(10, 12, 17);
+// Measured off r7-01 and r7-02: the drawing's app background is (11,14,20) everywhere the
+// shell shows through, against our (10,12,17). The picture area stays darker because that is
+// the comp's own background, not the shell's.
+const C_BG: Color32 = Color32::from_rgb(11, 14, 20);
 const C_PANEL: Color32 = Color32::from_rgb(18, 21, 29);
 const C_PANEL2: Color32 = Color32::from_rgb(23, 27, 37);
 const C_EDGE: Color32 = Color32::from_rgb(36, 42, 56);
