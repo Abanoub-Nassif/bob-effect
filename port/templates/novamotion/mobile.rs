@@ -177,7 +177,9 @@ const LAYERCOL_P: f32 = 104.0;
 const LAYERCOL_T: f32 = 190.0;
 const TL_H: f32 = 150.0;
 /// The landscape timeline: three whole 28px rows under the ruler and nothing left over.
-const TL_H_LAND: f32 = 118.0;
+/// The drawing's landscape band is 326px tall at 2 px/dp, which is 163dp; ours was 118dp, so the
+/// band came up 98px short and the preview above it took the difference.
+const TL_H_LAND: f32 = 163.0;
 const TL_H_TABLET: f32 = 214.0;
 const RAIL_T: f32 = 52.0;
 const FRAME_T_W: f32 = 600.0;
