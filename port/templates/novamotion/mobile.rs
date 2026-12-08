@@ -1260,9 +1260,10 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
         card_h = room;
         card_w = card_h * 374.0 / 205.0;
     }
-    // Measured off r7-02: the drawing's picture starts at y=116px (58dp), so with the 2dp inset the
-    // card starts at 56dp, not 38. Its band top is 286.5dp, which the sheet at 488dp fixes.
-    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 56.0), vec2(card_w, card_h));
+    // Measured off r7-02: the drawing's picture starts at y=116px (58dp). The body itself starts
+    // 20dp down the window, so the card's 38dp offset is what puts the picture on 58; 56dp put it
+    // 20dp low and dragged the sheet from 488 to 508 with it.
+    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 38.0), vec2(card_w, card_h));
     ui.painter().rect_filled(card, 12.0, p.card);
     // Measured off r7-02: the drawing's picture runs 740 x 401 px (370 x 200 dp) inside the 748 px
     // card, so it is inset 2dp, not the 295/374 (79%) the card was giving it.
@@ -1275,7 +1276,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     // Measured off r7-02: the drawing's band starts at y=573 (286.5dp), 29.5dp under the card's
     // foot, and runs to the sheet's top at 976 (488dp). So it is 201.5dp tall and its play row is
     // the band's first row, inside it, the way the landscape band has it.
-    let tl_top = card.max.y + 25.5;
+    let tl_top = card.max.y + 23.5;
     // Closed, the sheet is only its 48dp strip: the band takes the rest of the window instead of
     // leaving a dead block between the timeline and the strip.
     let tl_bot = if open {
