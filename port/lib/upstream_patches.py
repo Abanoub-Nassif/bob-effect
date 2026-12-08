@@ -708,6 +708,26 @@ elif app == "lightcraft":
         fixed.append("crates/ui-egui/src/panels/detail.rs (Android wait_for_draft budget)")
 
 elif app == "effectcraft":
+    # 0b. The mobile shell draws its own picture, transport and guides: the viewer keeps no control
+    # bar under the picture, no comp-name chip over it, and fits the frame edge to edge.
+    if fix(
+        "crates/ui-egui/src/panels/viewer.rs",
+        "    vt::bottom_bar(app, ui, bar, zoom, time, comp);\n",
+        "    // The app draws its own transport under the picture, so the viewer draws no bar.\n",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer.rs (no viewer control bar)")
+    if fix(
+        "crates/ui-egui/src/panels/viewer.rs",
+        "    let fit = ((area.width() - 40.0) / cw).min((area.height() - 40.0) / ch).max(0.01);",
+        "    let fit = (area.width() / cw).min(area.height() / ch).max(0.01);",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer.rs (picture fills its frame)")
+    if fix(
+        "crates/ui-egui/src/panels/viewer.rs",
+        '    app.auto.add("viewer.comp", comp_rect, &comp_name);\n',
+        "    // The name lives in the app's top bar, not in a chip over the picture.\n",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer.rs (no comp-name chip)")
     # 0. Allow unsafe code in workspace for hardware surface interop.
     if fix(
         "Cargo.toml",

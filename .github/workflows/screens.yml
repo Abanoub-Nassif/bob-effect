@@ -23,6 +23,7 @@ jobs:
           echo "tag $TAG"
           git clone --depth 1 --branch "$TAG" https://github.com/storytold/effectcraft ec
           python3 port/lib/novamotion.py "$PWD/port" "$PWD/ec" effectcraft
+          python3 port/lib/upstream_patches.py "$PWD/ec" effectcraft "Bob Effect"
       - uses: actions/cache@v4
         with:
           path: |
