@@ -730,6 +730,12 @@ elif app == "effectcraft":
         fixed.append("crates/ui-egui/src/panels/viewer.rs (no comp-name chip)")
     if fix(
         "crates/ui-egui/src/panels/viewer.rs",
+        "    let bar_h = 36.0;\n",
+        "    // Nothing is drawn in the bar's place, so it keeps no room from the picture.\n    let bar_h = 0.0_f32;\n",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer.rs (no room kept for the bar)")
+    if fix(
+        "crates/ui-egui/src/panels/viewer.rs",
         "    let nav_h = if super::precomp::has_flow(app) { 0.0 } else { 24.0 };\n",
         "    // No navigator bar over the picture: the app's top bar carries the composition's name.\n    let nav_h = 0.0_f32;\n",
     ):
