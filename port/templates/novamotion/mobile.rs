@@ -5232,7 +5232,10 @@ mod nova_shell {
                 // The drawing's word reads upright. The app's own text layers are built without a box
                 // (the engine sizes the layer to the glyphs and anchors it at its centre), so the box
                 // and its justify are what the fixture stops asking for here.
-                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 170})),
+                // Measured off r7-01: the drawing's word is 323 x 50 px (866 x 134 comp px), ours 248 x 65 at
+                // size 170, so the size comes down to 131 to match the cap height and the tracking opens
+                // the 354 comp px the drawing has between the first and last letter.
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 131, "tracking": 71})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": "Shape 1"})),
             ];
             for (cmd, args) in steps {
