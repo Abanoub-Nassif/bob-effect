@@ -5309,7 +5309,12 @@ mod nova_shell {
                 // is 323, so the glyphs are widened on X alone (168%) instead of opening the tracking.
                 // Measured off r7-01: the drawing's word ink runs 285-334px, ours 278-328, so the layer
                 // drops 15 comp px (7 screen px at this scale) onto the drawing's baseline.
-                ("TITLE", [960.0, 555.0, 0.0], [124.0, 100.0, 100.0]),
+                // Measured on shots35: the ink now runs 270-321 with the baseline fixed at 321 and a
+                // 52-row cap against the drawing's 50, so the size is right and the layer sits 13px
+                // high and 7px right of the drawing (ours centred 803, the drawing 796). At 0.755
+                // drawing px per comp px that is +17 and -9 comp px, and the run came out 327 wide
+                // against 323, so the X scale comes down to 122.5%.
+                ("TITLE", [951.0, 572.0, 0.0], [122.5, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
                     .active_comp()
