@@ -193,7 +193,10 @@ const TL_RULER: f32 = 32.0;
 const TL_GAP: f32 = 2.0;
 // The settled landscape frame and its transport, measured off the built page.
 const FRAME_W: f32 = 366.0;
-const FRAME_H: f32 = 206.0;
+// Measured off r7-01: the drawing's picture is 725 x 406 px (362.5 x 203 dp) and its foot sits on
+// the band's top edge at y=514, so the frame is bottom-aligned to the band rather than pinned under
+// the bar. 206 left it 3dp too tall and 10dp too high.
+const FRAME_H: f32 = 203.0;
 const TRANSPORT_H: f32 = 34.0;
 const TRANSPORT_P: f32 = 44.0;
 
@@ -1466,7 +1469,8 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     let mut fw = (fh * ratio).min(FRAME_W).min((stage_w - 16.0).max(40.0));
     fh = (fw / ratio).max(18.0);
     fw = fh * ratio;
-    let frame = Rect::from_min_size(pos2(view.max.x + (stage_w - fw) * 0.5, body.min.y), vec2(fw, fh));
+    // The picture's foot rests on the band's top edge, which is where the drawing puts it.
+    let frame = Rect::from_min_size(pos2(view.max.x + (stage_w - fw) * 0.5, body.max.y - band_h - fh), vec2(fw, fh));
     let viewer = panels::viewers::active_panel(app);
     panel(app, ui, viewer, frame);
     if GRID.load(Ordering::Relaxed) == 1 {
