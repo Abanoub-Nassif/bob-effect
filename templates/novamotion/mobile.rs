@@ -979,7 +979,18 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     let h = body.height();
     let strip_h = 48.0;
     let tl_h = TL_H.min((h * 0.34).max(88.0));
-    let sheet_min = if open { (h * 0.40).clamp(140.0, 460.0) } else { strip_h };
+    let sheet_min = if open {
+        let want = match page {
+            P_EDIT => 500.0,
+            P_EFFECTS | P_MEDIA => 420.0,
+            P_MORE => 400.0,
+            P_CLIP => 240.0,
+            _ => 300.0,
+        };
+        want.min((h - tl_h - 8.0 - TRANSPORT_P - 6.0 - 56.0).max(200.0))
+    } else {
+        strip_h
+    };
     let stage_w = (w - 24.0).max(80.0);
     let ratio = comp_ratio(app);
     let room = (h - tl_h - sheet_min - 8.0 - TRANSPORT_P - 6.0).max(48.0);
@@ -1034,6 +1045,11 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             PANEL_OPEN.store(0, Ordering::Relaxed);
         }
         top = head.max.y + 2.0;
+        // The tools live in the sheet: a phone in portrait has no rail to put them on.
+        if page != P_MORE {
+            tool_row(app, ui, Rect::from_min_size(pos2(sheet.min.x + 6.0, top), vec2(sheet.width() - 12.0, 38.0)), p);
+            top += 40.0;
+        }
         let chips: [(&str, u8, u8); 5] =
             [("Transform", P_EDIT, 0), ("Controls", P_EDIT, 1), ("Text", P_EDIT, 2), ("Effects", P_EFFECTS, 3), ("More", P_MORE, 4)];
         let mut x = sheet.min.x + 12.0;
@@ -1055,7 +1071,17 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         }
         top += 36.0;
         let body = Rect::from_min_max(pos2(sheet.min.x, top), pos2(sheet.max.x, strip.min.y - 4.0));
-        page_body(app, ui, body, page, p);
+        if body.height() > 20.0 {
+            // A long page (the transform list is taller than any sheet) scrolls under the strip
+            // instead of drawing past it.
+            let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("nova-sheet-body"));
+            bui.set_clip_rect(body.intersect(ui.clip_rect()));
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut bui, |ui| {
+                ui.set_width(body.width());
+                let r = Rect::from_min_size(ui.cursor().min, vec2(body.width(), body.height().max(260.0)));
+                page_body(app, ui, r, page, p);
+            });
+        }
     }
     // The strip: the five sections and the add button, always in reach.
     let items: [(&str, u8, Ic); 5] = [
@@ -3493,7 +3519,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                         vec2(card_w, 100.0),
                     );
                     let resp = ui.interact(cr, egui::Id::new(("nova-draft", e.index)), Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Open {}", e.name))));
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Recent: {}", e.name))));
                     ui.painter().rect_filled(cr, 14.0, p.card);
                     let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 62.0));
                     ui.painter().rect_filled(thumb, 14.0, p.bg);
@@ -3593,7 +3619,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("All commands", "@commands", "Every menu command", Ic::Effects, "@commands"),
     ];
     let per_col = if two { (rows.len() as f32 / 2.0).ceil() } else { rows.len() as f32 };
-    let step = ((body.height() - 16.0) / per_col).clamp(30.0, 76.0);
+    let step = ((body.height() - 16.0) / per_col).clamp(26.0, 76.0);
     let rh = (step - 8.0).max(24.0);
     for (i, (label, _k, hint, ic, cmd)) in rows.into_iter().enumerate() {
         let (cx, cy) = if two { (x0 + (i % 2) as f32 * (w + 12.0), y0 + (i / 2) as f32 * step) } else { (x0, y0 + i as f32 * step) };
@@ -4238,6 +4264,9 @@ mod nova_shell {
             if current_page() >= P_SETTINGS {
                 click(&mut hz, "< Back");
             }
+            // Back from a full page lands on More, and Back from the editor lands on Home: this
+            // loop is about the rows, so put the editor in front of it either way.
+            hz.state_mut().ui.start_screen = false;
             // The chip is a toggle: tapping it while More is already showing would close the
             // panel, and on a landscape phone the panel is the only place the page is drawn.
             show_page(&mut hz, P_MORE);
@@ -4308,6 +4337,8 @@ mod nova_shell {
         hz.run_steps(4);
         shot(&mut hz, "phone-home");
         assert!(hz.query_by_label_contains("nova:Recent: Nova Demo").is_some(), "the saved project is not in the recent list");
+        // The left card shows three; From template opens the rest in the right column.
+        click(&mut hz, "From template");
         for name in ["Lower Third", "Title Card", "Logo Reveal", "Kinetic Type"] {
             assert!(hz.query_by_label(&format!("nova:Template: {name}")).is_some(), "template card missing: {name}");
         }
