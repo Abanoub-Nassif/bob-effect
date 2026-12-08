@@ -239,6 +239,19 @@ fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32
     resp.clicked()
 }
 
+/// The sheet's tab-row chip. Measured off r7-02: the open chip's pill is 60px (30dp) tall, filled
+/// with the accent itself and labelled white, where the generic tap dims the accent and keeps the
+/// label accent-coloured, which read as an outline next to the drawing's solid pill.
+fn chip_tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32) -> bool {
+    let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    let fill = if on { p.accent } else if resp.hovered() || resp.is_pointer_button_down_on() { p.line } else { Color32::TRANSPARENT };
+    ui.painter().rect_filled(r.shrink(2.0), 10.0, fill);
+    let col = if on { Color32::WHITE } else { p.text };
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(size), col);
+    resp.clicked()
+}
+
 #[derive(Clone, Copy)]
 enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
@@ -1377,16 +1390,10 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 && (pg != P_EDIT
                     || (EDIT_TAB.load(Ordering::Relaxed) == tab
                         && EDIT_CHIP.load(Ordering::Relaxed) as usize == ci));
-            let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 29.0));
-            // The drawing gives every chip a pill: grey when closed, blue when open.
-            ui.painter().rect_filled(
-                cr.shrink(2.0),
-                10.0,
-                if on { p.accent.gamma_multiply(0.30) } else { p.line },
-            );
+            let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 34.0));
             // Keyed by the label: two chips can point at the same page and tab, and a shared id
             // makes egui paint its duplicate-id banner across the sheet.
-            if tap(ui, &format!("chip-{label}"), cr, label, on, p, T_SMALL) {
+            if chip_tap(ui, &format!("chip-{label}"), cr, label, on, p, T_SMALL) {
                 DOCK_ROW.store(drow, Ordering::Relaxed);
                 PAGE.store(pg, Ordering::Relaxed);
                 if pg == P_EDIT {
@@ -2633,7 +2640,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let rot_x = get_f(app, lid, "transform/rotationX").and_then(|v| v.first().copied()).unwrap_or(0.0);
     let rot_y = get_f(app, lid, "transform/rotationY").and_then(|v| v.first().copied()).unwrap_or(0.0);
     let op = get_f(app, lid, "transform/opacity").unwrap_or_default();
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(14.0, 0.0))).id_salt("nova-props"));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 0.0))).id_salt("nova-props"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
     let mut edits: Vec<(&'static str, serde_json::Value)> = Vec::new();
     let mut toggle_3d: Option<bool> = None;
@@ -2650,15 +2657,15 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         // right. No sliders: dragging the pill sideways changes the value, the same gesture the
         // number boxes use, so the row is a control and not a readout.
         let mut row = |ui: &mut Ui, id: &str, name: &str, shown: String, v: f64, lo: f64, hi: f64| -> Option<f64> {
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-            ui.add_space(4.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+            ui.add_space(2.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
-            ui.painter().text(pos2(rect.min.x + 16.0, rect.center().y), Align2::LEFT_CENTER, name, font(14.0), p.text);
+            ui.painter().text(pos2(rect.min.x + 11.5, rect.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
             let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, rect.center().y - 12.0), vec2(76.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled, a step lighter than the card, not outlined.
-            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.line.gamma_multiply(1.25) } else { p.line });
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { Color32::from_rgb(63, 67, 78) } else { Color32::from_rgb(51, 54, 63) });
             ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
             if resp.dragged() {
                 let step = ((hi - lo) / 200.0).max(0.0001);
@@ -2672,11 +2679,11 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             // Measured off r7-02 at the 2 px/dp both images share: the drawing's cards are 64px
             // (32dp) with a 16px (8dp) gap on an 80px (40dp) pitch. Our 34dp card measured 68px
             // and ate 4px of the gap; the 4dp here plus egui's 4dp item spacing makes the 40dp step.
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-            ui.add_space(4.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+            ui.add_space(2.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
-            ui.painter().text(pos2(rect.min.x + 16.0, rect.center().y), Align2::LEFT_CENTER, name, font(14.0), p.text);
-            let pill = Rect::from_min_size(pos2(rect.max.x - 96.0, rect.center().y - 12.0), vec2(88.0, 24.0));
+            ui.painter().text(pos2(rect.min.x + 11.5, rect.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
+            let pill = Rect::from_min_size(pos2(rect.max.x - 82.0, rect.center().y - 12.0), vec2(74.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled, a step lighter than the card, not outlined.
@@ -3025,12 +3032,12 @@ fn fx_collect(g: &effectcraft_engine::project::PropGroup, depth: usize, out: &mu
 /// A card row with the parameter's name on the left and its state pill on the right.
 fn state_row(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, on: bool, p: &Pal) -> bool {
     ui.painter().rect_filled(r, 12.0, p.card);
-    ui.painter().with_clip_rect(Rect::from_min_max(r.min, pos2(r.max.x - 96.0, r.max.y))).text(pos2(r.min.x + 12.0, r.center().y), Align2::LEFT_CENTER, name, font(13.5), p.text);
+    ui.painter().with_clip_rect(Rect::from_min_max(r.min, pos2(r.max.x - 96.0, r.max.y))).text(pos2(r.min.x + 11.5, r.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
     let pill = Rect::from_min_size(pos2(r.max.x - 86.0, r.center().y - 13.0), vec2(74.0, 26.0));
     let resp = ui.interact(r, egui::Id::new(("nova-row", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("{name}: {shown}"))));
-    ui.painter().rect_filled(pill, 13.0, if on { p.accent.gamma_multiply(0.35) } else { p.line });
-    ui.painter().text(pill.center(), Align2::CENTER_CENTER, shown, font(12.0), if on { p.accent } else { p.text });
+    ui.painter().rect_filled(pill, 13.0, Color32::from_rgb(51, 54, 63));
+    ui.painter().text(pill.center(), Align2::CENTER_CENTER, shown, font(11.5), if on { Color32::WHITE } else { p.dim });
     resp.clicked()
 }
 
