@@ -2177,8 +2177,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         }
         let sw_names = ["Solo", "Lock", "Shy", "Motion blur", "Adjustment", "Guide"];
         let sw_keys = ["solo", "lock", "shy", "motionBlur", "adjustment", "guide"];
-        let sw_labels: Vec<String> = sw_names.iter().map(|n| (*n).to_string()).collect();
-        for line in wrap_rows(&sw_labels, w) {
+        for line in [vec![0usize, 1, 2], vec![3usize, 4, 5]] {
             let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
             ui.add_space(4.0);
             let mut x = rr.min.x;
@@ -3537,7 +3536,9 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                     ui.painter().rect_filled(cr, 14.0, p.card);
                     let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 62.0));
                     ui.painter().rect_filled(thumb, 14.0, p.bg);
-                    ui.painter().text(thumb.center(), Align2::CENTER_CENTER, fit_text(&e.name, thumb.width() - 24.0, 14.0), font(14.0), p.dim);
+                    // No stored frame to show: an empty tile with a film mark. The project's
+                    // name is under it, once.
+                    draw_icon(ui, Ic::Footage, thumb.center(), 18.0, p.dim);
                     ui.painter().text(pos2(cr.min.x + 12.0, thumb.max.y + 8.0), Align2::LEFT_TOP, fit_text(&e.name, cr.width() - 24.0, T_TITLE), font(T_TITLE), p.text);
                     let hint = if e.exists { e.folder.as_str() } else { "File not found" };
                     ui.painter().text(pos2(cr.min.x + 12.0, thumb.max.y + 24.0), Align2::LEFT_TOP, fit_text(hint, cr.width() - 24.0, T_LABEL), font(T_LABEL), p.dim);
@@ -3566,6 +3567,9 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             Ok(r) if crate::menus::waits_on_dialog(&r) => {}
             Ok(_) => {
                 app.ui.start_screen = false;
+                // Leaving the home screen ends the template browse: coming back should show the
+                // drafts, not the list the user opened once.
+                HOME_TPL.store(0, Ordering::Relaxed);
                 PAGE.store(P_LAYERS, Ordering::Relaxed);
                 PANEL_OPEN.store(0, Ordering::Relaxed);
             }
