@@ -782,6 +782,8 @@ fn draw_guides(ui: &Ui, frame: Rect) {
 }
 
 /// The left rail of the landscape editor: the view controls.
+// Measured off r7-01: the drawing's rail is thin glyphs on the dark background with no filled
+// tile anywhere, so no view-rail button is drawn in its pressed fill.
 fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     ui.painter().rect_filled(r, 0.0, p.bg);
     ui.painter().line_segment([pos2(r.max.x, r.min.y), r.max], egui::Stroke::new(1.0, p.line));
@@ -789,13 +791,13 @@ fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let mut y = r.min.y + 6.0 + side * 0.5;
     // Fullscreen first, the way the mockup's rail starts: the picture alone, transport and all.
     let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-expand", rr, "Fullscreen preview", Ic::Expand, FOCUS.load(Ordering::Relaxed) == 1, p) {
+    if icon_btn(ui, "vrail-expand", rr, "Fullscreen preview", Ic::Expand, false, p) {
         let on = FOCUS.load(Ordering::Relaxed) == 1;
         FOCUS.store(if on { 0 } else { 1 }, Ordering::Relaxed);
     }
     y += side + 4.0;
     let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-grid", rr, "Grid", Ic::Grid, GRID.load(Ordering::Relaxed) == 1, p) {
+    if icon_btn(ui, "vrail-grid", rr, "Grid", Ic::Grid, false, p) {
         let on = GRID.load(Ordering::Relaxed) == 1;
         GRID.store(if on { 0 } else { 1 }, Ordering::Relaxed);
     }
@@ -806,7 +808,7 @@ fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     y += side + 4.0;
     let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-comp", rr, "Composition", Ic::Comp, PAGE.load(Ordering::Relaxed) == P_DOCK, p) {
+    if icon_btn(ui, "vrail-comp", rr, "Composition", Ic::Comp, false, p) {
         PAGE.store(P_DOCK, Ordering::Relaxed);
         PANEL_OPEN.store(1, Ordering::Relaxed);
     }
@@ -817,7 +819,7 @@ fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // to the left edge, so the foot of the rail sits under the timeline and takes no taps.
     let more = Rect::from_center_size(pos2(r.center().x, y), vec2(side2, side2));
     if more.max.y <= r.max.y
-        && icon_btn(ui, "vrailmore", more, "More tools", Ic::More, TOOL_SHEET.load(Ordering::Relaxed) == 1, p)
+        && icon_btn(ui, "vrailmore", more, "More tools", Ic::More, false, p)
     {
         TOOL_SHEET.store(1, Ordering::Relaxed);
     }
