@@ -4997,6 +4997,22 @@ mod nova_shell {
                     }
                 }
             }
+            // The drawing's word reads upright: dump the text layer's tree so the property that
+            // flips it can be read instead of guessed.
+            if let Some(lid) = session
+                .active_comp()
+                .and_then(|c| c.layers.iter().find(|l| l.name == "TITLE").map(|l| l.id.0))
+                && let Ok(v) = session.execute("layer.tree", json!({"layer": lid}))
+            {
+                let text = v.to_string();
+                eprintln!("mockup fixture: text tree = {}", &text[..text.len().min(4000)]);
+                for path in ["transform/rotation", "transform/rotationX", "transform/rotationY", "transform/scale", "text/sourceText"] {
+                    match session.execute("prop.get", json!({"layer": lid, "path": path})) {
+                        Ok(v) => eprintln!("mockup fixture: {path} = {}", v),
+                        Err(e) => eprintln!("mockup fixture: {path} read failed: {e}"),
+                    }
+                }
+            }
             // The drawing shows keyframes on the Shape and TITLE bars; give both layers two so the
             // bars draw them where the drawing has them.
             for (name, times) in [("Shape 1", (2.5_f64, 6.0_f64)), ("TITLE", (2.6, 5.6))] {
