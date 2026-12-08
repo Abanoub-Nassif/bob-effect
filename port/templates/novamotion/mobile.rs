@@ -4711,13 +4711,13 @@ mod nova_shell {
         hz.run_steps(6);
         shot(&mut hz, "phone-portrait-editor-closed");
         // The same screen with the keyboard up: the window loses height, the sheet keeps a page.
-        let mut hz = app(433.0, 700.0);
+        let mut hz = app(433.0, 560.0);
         hz.state_mut().ui.start_screen = false;
         PAGE.store(P_EDIT, Ordering::Relaxed);
         PANEL_OPEN.store(1, Ordering::Relaxed);
         hz.run_steps(6);
         shot(&mut hz, "phone-portrait-ime");
-        assert!(sheet_open(), "the sheet closed itself in a short window");
+        assert_eq!(PANEL_OPEN.load(Ordering::Relaxed), 1, "the panel closed itself in a short window");
         // Landscape with four and then five layers: names line up with bars, nothing is sliced.
         let mut hz = app(892.0, 412.0);
         hz.state_mut().ui.start_screen = false;
