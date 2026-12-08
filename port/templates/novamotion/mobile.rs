@@ -4052,7 +4052,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
                             .session
                             .execute("layer.setSwitch", json!({"layers": picked, "switch": key, "value": !on}))
                     {
-                        app.ui.status = e;
+                        app.ui.status = e.to_string();
                     }
                 }
                 "@updates" => PAGE.store(P_UPDATES, Ordering::Relaxed),
