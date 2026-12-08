@@ -880,35 +880,44 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     ui.painter().rect_filled(bar, 0.0, p.bar);
     ui.painter().line_segment([pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)], egui::Stroke::new(1.0, p.line));
     let cy = bar.center().y;
-    let mut right = bar.max.x - 8.0;
+    // The bar's controls: bordered circles, then the one filled Export button. Portrait takes the
+    // mockup's own sizes (a 40dp undo circle, an 80x30 Export at an 8dp inset); the rest 32dp and 88x32.
+    let portrait = !landscape && !matches!(look, Look::Tablet);
+    let circle = if portrait { 40.0 } else { 32.0 };
+    let ew = if portrait { 80.0 } else { 88.0 };
+    let eh = if portrait { 30.0 } else { 32.0 };
+    let inset = if portrait { 8.0 } else { 6.0 };
+    let mut right = bar.max.x - inset;
 
     // Export is the one filled control in the bar.
-    let ew = 72.0_f32.min((bar.width() * 0.2).max(56.0));
-    let eh = (h - 12.0).clamp(20.0, 28.0);
     let er = Rect::from_min_size(pos2(right - ew, cy - eh * 0.5), vec2(ew, eh));
     let eresp = ui.interact(er, egui::Id::new(("nova", "export")), Sense::click());
     eresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Export")));
     ui.painter()
         .rect_filled(er, 11.0, if eresp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent });
-    draw_icon(ui, Ic::Export, pos2(er.min.x + 14.0, cy), 12.0, Color32::WHITE);
-    ui.painter().text(pos2(er.min.x + 24.0, cy), Align2::LEFT_CENTER, "Export", font(T_BODY), Color32::WHITE);
+    draw_icon(ui, Ic::Export, pos2(er.min.x + 16.0, cy), 12.0, Color32::WHITE);
+    ui.painter().text(pos2(er.min.x + 27.0, cy), Align2::LEFT_CENTER, "Export", font(T_BODY), Color32::WHITE);
     if eresp.clicked() {
         PAGE.store(P_EXPORT, Ordering::Relaxed);
     }
     right -= ew + 6.0;
 
-    for (id, label, ic, cmd) in [("redo", "Redo", Ic::Redo, "edit.redo"), ("undo", "Undo", Ic::Undo, "edit.undo")] {
-        let r = Rect::from_center_size(pos2(right - 12.0, cy), vec2(24.0, 24.0));
-        if icon_btn(ui, id, r, label, ic, false, p) {
-            run(app, &ctx, cmd);
-        }
-        right -= 26.0;
-    }
-    let gear = Rect::from_center_size(pos2(right - 12.0, cy), vec2(24.0, 24.0));
-    if icon_btn(ui, "bar-settings", gear, "Settings", Ic::Settings, false, p) {
+    // Right to left: gear, redo, undo, so the bar reads undo, redo, gear.
+    let gear = Rect::from_center_size(pos2(right - circle * 0.5, cy), vec2(circle, circle));
+    if bar_circle(ui, "bar-settings", gear, "Settings", Ic::Settings, p) {
         PAGE.store(P_SETTINGS, Ordering::Relaxed);
     }
-    right -= 26.0;
+    right -= circle + 6.0;
+    let redo = Rect::from_center_size(pos2(right - circle * 0.5, cy), vec2(circle, circle));
+    if bar_circle(ui, "redo", redo, "Redo", Ic::Redo, p) {
+        run(app, &ctx, "edit.redo");
+    }
+    right -= circle + 6.0;
+    let undo = Rect::from_center_size(pos2(right - circle * 0.5, cy), vec2(circle, circle));
+    if bar_circle(ui, "undo", undo, "Undo", Ic::Undo, p) {
+        run(app, &ctx, "edit.undo");
+    }
+    right -= circle + 6.0;
 
     // Back, then the project's name with its size and length on the same line.
     let br = Rect::from_center_size(pos2(bar.min.x + 16.0, cy), vec2(24.0, 24.0));
@@ -928,13 +937,30 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
         .unwrap_or_default();
     let room = (right - left - 8.0).max(30.0);
     let shown = fit_text(&name, (room * 0.6).max(40.0), T_TITLE);
-    ui.painter().text(pos2(left, cy), Align2::LEFT_CENTER, &shown, font(T_TITLE), p.text);
-    let mx = left + text_w(&shown, T_TITLE) + 8.0;
-    let mroom = (right - mx - 8.0).max(0.0);
-    if mroom > 50.0 {
-        ui.painter().text(pos2(mx, cy), Align2::LEFT_CENTER, fit_text(&meta, mroom, T_LABEL), font(T_LABEL), p.dim);
+    if portrait {
+        // Two lines in the 47dp bar: the name, then the size and length under it, both from x48.
+        ui.painter().text(pos2(left, bar.min.y + 9.0), Align2::LEFT_TOP, &shown, font(16.0), p.text);
+        ui.painter().text(pos2(left, bar.min.y + 28.0), Align2::LEFT_TOP, fit_text(&meta, room, T_LABEL), font(11.0), p.dim);
+    } else {
+        ui.painter().text(pos2(left, cy), Align2::LEFT_CENTER, &shown, font(T_TITLE), p.text);
+        let mx = left + text_w(&shown, T_TITLE) + 8.0;
+        let mroom = (right - mx - 8.0).max(0.0);
+        if mroom > 50.0 {
+            ui.painter().text(pos2(mx, cy), Align2::LEFT_CENTER, fit_text(&meta, mroom, T_LABEL), font(T_LABEL), p.dim);
+        }
     }
     Rect::from_min_max(pos2(full.min.x, bar.max.y), full.max)
+}
+
+/// A bordered circle in the top bar: the mockup's shape for undo, redo and the gear.
+fn bar_circle(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, p: &Pal) -> bool {
+    let resp = ui.interact(r, egui::Id::new(("nova-circle", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    let down = resp.is_pointer_button_down_on();
+    ui.painter().circle_filled(r.center(), r.width() * 0.5, if down { p.card } else { Color32::TRANSPARENT });
+    ui.painter().circle_stroke(r.center(), (r.width() * 0.5 - 0.5).max(1.0), egui::Stroke::new(1.0, p.line));
+    draw_icon(ui, ic, r.center(), r.width() * 0.42, p.text);
+    resp.clicked()
 }
 
 fn back_home(app: &mut EffectcraftApp) {
