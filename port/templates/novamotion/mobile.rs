@@ -2471,8 +2471,8 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         // right. No sliders: dragging the pill sideways changes the value, the same gesture the
         // number boxes use, so the row is a control and not a readout.
         let mut row = |ui: &mut Ui, id: &str, name: &str, shown: String, v: f64, lo: f64, hi: f64| -> Option<f64> {
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-            ui.add_space(8.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+            ui.add_space(2.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
             ui.painter().text(pos2(rect.min.x + 16.0, rect.center().y), Align2::LEFT_CENTER, name, font(14.0), p.text);
             let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, rect.center().y - 12.0), vec2(76.0, 24.0));
@@ -2490,9 +2490,10 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         // One card for a two-number property, the way the drawing has Position and Scale: drag
         // sideways for the first number, up and down for the second, so both stay reachable.
         let mut row2 = |ui: &mut Ui, id: &str, name: &str, shown: String, v1: f64, v2: f64, lo1: f64, hi1: f64, lo2: f64, hi2: f64| -> Option<(f64, f64)> {
-            // The drawing's property cards are 30dp tall on a 40dp pitch.
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-            ui.add_space(10.0);
+            // Measured off r7-02: the drawing's cards are 64px tall with a 16px gap, which is
+            // 34dp and 8.5dp at the 1.893 px/dp both images share.
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
+            ui.add_space(2.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
             ui.painter().text(pos2(rect.min.x + 16.0, rect.center().y), Align2::LEFT_CENTER, name, font(14.0), p.text);
             let pill = Rect::from_min_size(pos2(rect.max.x - 96.0, rect.center().y - 12.0), vec2(88.0, 24.0));
