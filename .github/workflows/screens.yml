@@ -22,7 +22,7 @@ jobs:
           TAG=$(git ls-remote --tags --sort=-v:refname https://github.com/storytold/effectcraft 'v*' | awk '{print $2}' | sed 's|refs/tags/||' | grep -v '\^{}' | grep -vi 'rc\|beta\|alpha\|nightly' | head -1)
           echo "tag $TAG"
           git clone --depth 1 --branch "$TAG" https://github.com/storytold/effectcraft ec
-          python3 lib/novamotion.py "$PWD" "$PWD/ec" effectcraft
+          python3 port/lib/novamotion.py "$PWD/port" "$PWD/ec" effectcraft
       - uses: actions/cache@v4
         with:
           path: |
