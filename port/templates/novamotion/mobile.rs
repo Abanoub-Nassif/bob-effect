@@ -973,40 +973,50 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     // mockup's own sizes (a 40dp undo circle, an 80x30 Export at an 8dp inset); the rest 32dp and 88x32.
     let portrait = !landscape && !matches!(look, Look::Tablet);
     let circle = if portrait { 40.0 } else { 32.0 };
-    let ew = if portrait { 80.0 } else { 88.0 };
-    let eh = if portrait { 30.0 } else { 32.0 };
-    let inset = if portrait { 8.0 } else { 6.0 };
-    let mut right = bar.max.x - inset;
+    // Measured off r7-01: the landscape Export is 90.5 x 34dp with its right edge 10.5dp from the
+    // frame and an 8dp radius; the portrait numbers are the mockup's own and stay as they were.
+    let ew = if portrait { 80.0 } else { 90.5 };
+    let eh = if portrait { 30.0 } else { 34.0 };
+    let inset = if portrait { 8.0 } else { 10.5 };
+    let right = bar.max.x - inset;
 
     // Export is the one filled control in the bar.
     let er = Rect::from_min_size(pos2(right - ew, cy - eh * 0.5), vec2(ew, eh));
     let eresp = ui.interact(er, egui::Id::new(("nova", "export")), Sense::click());
     eresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Export")));
+    let radius = if portrait { 11.0 } else { 8.0 };
     ui.painter()
-        .rect_filled(er, 11.0, if eresp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent });
-    draw_icon(ui, Ic::Export, pos2(er.min.x + 16.0, cy), 12.0, Color32::WHITE);
-    ui.painter().text(pos2(er.min.x + 27.0, cy), Align2::LEFT_CENTER, "Export", font(T_BODY), Color32::WHITE);
+        .rect_filled(er, radius, if eresp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent });
+    // The drawing's icon is 11dp, 17dp in from the button's left edge, with 10.5dp to the word and
+    // the word itself 37dp wide, which is a 12.5dp face here.
+    let (icon_dx, icon_sz, label_dx, label_sz) =
+        if portrait { (16.0, 12.0, 27.0, T_BODY) } else { (17.0, 11.0, 38.5, 12.5) };
+    draw_icon(ui, Ic::Export, pos2(er.min.x + icon_dx, cy), icon_sz, Color32::WHITE);
+    ui.painter().text(pos2(er.min.x + label_dx, cy), Align2::LEFT_CENTER, "Export", font(label_sz), Color32::WHITE);
     if eresp.clicked() {
         PAGE.store(P_EXPORT, Ordering::Relaxed);
     }
-    right -= ew + 6.0;
+    // Measured off r7-01: in landscape the three icons are 11dp glyphs with 35dp of clear space
+    // between them and 21dp from the last one to the button, so their centres step 46dp and the
+    // last one sits 26.5dp left of the button's edge. Portrait keeps the old 6dp gaps.
+    let (step, first_gap, glyph) = if portrait { (circle + 6.0, circle * 0.5 + 6.0, circle * 0.42) } else { (46.0, 26.5, 11.0) };
+    let c3x = er.min.x - first_gap;
+    let c2x = c3x - step;
+    let c1x = c2x - step;
 
     // Right to left: gear, redo, undo, so the bar reads undo, redo, gear.
-    let gear = Rect::from_center_size(pos2(right - circle * 0.5, cy), vec2(circle, circle));
-    if bar_circle(ui, "bar-settings", gear, "Settings", Ic::Settings, p) {
+    let gear = Rect::from_center_size(pos2(c3x, cy), vec2(circle, circle));
+    if bar_circle(ui, "bar-settings", gear, "Settings", Ic::Settings, glyph, p) {
         PAGE.store(P_SETTINGS, Ordering::Relaxed);
     }
-    right -= circle + 6.0;
-    let redo = Rect::from_center_size(pos2(right - circle * 0.5, cy), vec2(circle, circle));
-    if bar_circle(ui, "redo", redo, "Redo", Ic::Redo, p) {
+    let redo = Rect::from_center_size(pos2(c2x, cy), vec2(circle, circle));
+    if bar_circle(ui, "redo", redo, "Redo", Ic::Redo, glyph, p) {
         run(app, &ctx, "edit.redo");
     }
-    right -= circle + 6.0;
-    let undo = Rect::from_center_size(pos2(right - circle * 0.5, cy), vec2(circle, circle));
-    if bar_circle(ui, "undo", undo, "Undo", Ic::Undo, p) {
+    let undo = Rect::from_center_size(pos2(c1x, cy), vec2(circle, circle));
+    if bar_circle(ui, "undo", undo, "Undo", Ic::Undo, glyph, p) {
         run(app, &ctx, "edit.undo");
     }
-    right -= circle + 6.0;
 
     // Back, then the project's name with its size and length on the same line.
     let br = Rect::from_center_size(pos2(bar.min.x + 16.0, cy), vec2(24.0, 24.0));
@@ -1043,13 +1053,13 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
 }
 
 /// A bordered circle in the top bar: the mockup's shape for undo, redo and the gear.
-fn bar_circle(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, p: &Pal) -> bool {
+fn bar_circle(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, glyph: f32, p: &Pal) -> bool {
     let resp = ui.interact(r, egui::Id::new(("nova-circle", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
     let down = resp.is_pointer_button_down_on();
     ui.painter().circle_filled(r.center(), r.width() * 0.5, if down { p.card } else { Color32::TRANSPARENT });
     ui.painter().circle_stroke(r.center(), (r.width() * 0.5 - 0.5).max(1.0), egui::Stroke::new(1.0, p.line));
-    draw_icon(ui, ic, r.center(), r.width() * 0.42, p.text);
+    draw_icon(ui, ic, r.center(), glyph, p.text);
     resp.clicked()
 }
 
