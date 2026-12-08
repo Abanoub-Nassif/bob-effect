@@ -132,11 +132,9 @@ jobs:
           [ "$(ls output/*.apk | wc -l)" = "1" ] || { echo "output/ holds more than the signed APK"; ls -la output; exit 1; }
           rm -f "$ks"
           ls -la output
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: apk
-          path: output/*.apk
-          if-no-files-found: error
+      # The signed APK stays on the runner: it is built and verified above, and publishing it is
+      # a deliberate step, not something every run does. A public repo's artifacts are open to
+      # everyone, so an uploaded APK would publish every build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
