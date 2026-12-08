@@ -787,7 +787,9 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 46.0), r.max);
     // All eleven rows fit the dock's own height, as they do in the drawing: the pitch follows the
     // room rather than a fixed 33dp that pushes the last rows off the bottom.
-    let pitch = (list.height() / rows.len() as f32).clamp(22.0, 33.0);
+    // The drawing's own row pitch is 28.75dp at this size: cap the pitch there so all eleven
+    // rows are on screen rather than the last one falling off the bottom.
+    let pitch = (list.height() / rows.len() as f32).clamp(22.0, 29.0);
     let row_h = (pitch - 3.0).max(19.0);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("nova-dock-index"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
@@ -1194,12 +1196,17 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         // reachable inside those pages.
         let chips: [(&str, u8, u8); 5] =
             [("Transform", P_EDIT, 0), ("Keyframes", P_EDIT, 0), ("Effects", P_EFFECTS, 3), ("Mask", P_EFFECTS, 3), ("More", P_MORE, 4)];
+        // The drawing's five chips are equal pills that share the sheet's width between them,
+        // not pills sized to their own label.
+        let shown = if tight { 0 } else { chips.len() };
+        let gap = 8.0_f32;
+        let cw = if shown > 0 {
+            ((sheet.width() - 24.0 - gap * (shown as f32 - 1.0)) / shown as f32).max(40.0)
+        } else {
+            0.0
+        };
         let mut x = sheet.min.x + 12.0;
-        for (label, pg, tab) in chips.into_iter().take(if tight { 0 } else { chips.len() }) {
-            let cw = text_w(label, T_SMALL) + 22.0;
-            if x + cw > sheet.max.x - 12.0 {
-                break;
-            }
+        for (label, pg, tab) in chips.into_iter().take(shown) {
             let on = page == pg && (pg != P_EDIT || EDIT_TAB.load(Ordering::Relaxed) == tab);
             let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 29.0));
             // Keyed by the label: two chips can point at the same page and tab, and a shared id
@@ -1211,7 +1218,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 }
                 PANEL_OPEN.store(1, Ordering::Relaxed);
             }
-            x += cw + 8.0;
+            x += cw + gap;
         }
         top += 37.0;
         let body = Rect::from_min_max(pos2(sheet.min.x, top), pos2(sheet.max.x, strip.min.y - 4.0));
