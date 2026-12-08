@@ -4903,13 +4903,9 @@ mod nova_shell {
                 hz.run_steps(20);
             }
         }
-        // The switch pills have no home in the sheet any more: they come back on the More page.
-        // Until then the switch itself is driven here, and this comment is the reminder that the
-        // button path is not covered.
-        hz.state_mut()
-            .session
-            .execute("layer.setSwitch", json!({"layers": [lid], "switch": "solo", "value": true}))
-            .expect("the solo switch did not take");
+        // The switches live on the More page now, off the property sheet the drawing wants clean.
+        click(&mut hz, "More");
+        click(&mut hz, "Solo");
         let solo = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.switches.solo)).unwrap_or(false);
         assert!(solo, "the solo switch did not reach the layer");
         let blend0 = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.blend_mode.label())).unwrap_or("");
