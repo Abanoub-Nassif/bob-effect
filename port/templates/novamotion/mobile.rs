@@ -4442,7 +4442,9 @@ mod nova_shell {
         if TOOL_SHEET.load(Ordering::Relaxed) == 1 {
             return;
         }
-        if click_if(h, "More tools") {
+        // The rail icon is drawn in some layouts and not others, and where it is drawn it can be
+        // under a sheet, so the sheet has to be open before the icon counts as the way in.
+        if click_if(h, "More tools") && TOOL_SHEET.load(Ordering::Relaxed) == 1 {
             return;
         }
         show_page(h, P_MORE);
