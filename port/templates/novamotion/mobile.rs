@@ -4493,8 +4493,9 @@ mod nova_shell {
             click(&mut hz, "Effect controls");
             shot(&mut hz, &format!("{tag}-edit-fx"));
             assert!(has(&hz, "fx"), "Effect controls did not list the applied effect");
-            click(&mut hz, "Text");
-            assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text tab did not open");
+            click(&mut hz, "More");
+            click(&mut hz, "Text controls");
+            assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text controls did not open");
             shot(&mut hz, &format!("{tag}-edit-text"));
         }
         if chips {
