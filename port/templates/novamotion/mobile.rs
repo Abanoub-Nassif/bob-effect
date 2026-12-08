@@ -4925,6 +4925,14 @@ mod nova_shell {
         click(&mut hz, "Solo");
         let solo = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.switches.solo)).unwrap_or(false);
         assert!(solo, "the solo switch did not reach the layer");
+        // The switches moved to the More page, so the property sheet has to come back before the
+        // blend row is looked for.
+        click(&mut hz, "Properties");
+        hz.run_steps(2);
+        if hz.query_by_label_contains("nova:Blending mode").is_none() {
+            click(&mut hz, "Properties");
+            hz.run_steps(2);
+        }
         let blend0 = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.blend_mode.label())).unwrap_or("");
         into_view_prefix(&mut hz, "nova:Blending mode", band);
         hz.get_by_label_contains("nova:Blending mode").click();
