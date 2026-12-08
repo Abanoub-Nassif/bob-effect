@@ -722,8 +722,9 @@ fn tool_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let mut y = r.min.y + 6.0 + side * 0.5;
     for (label, t, ic) in items {
         let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-        let on = app.ui.tool == t;
-        if icon_btn(ui, &format!("rail{label}"), rr, &format!("Tool: {label}"), ic, on, p) {
+        // Measured off r7-01: the drawing's rail is thin glyphs on the dark background with no
+        // filled circle, so the active tool is not drawn as a filled button here.
+        if icon_btn(ui, &format!("rail{label}"), rr, &format!("Tool: {label}"), ic, false, p) {
             set_tool(app, t);
         }
         y += step;
@@ -854,7 +855,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // Measured off r7-01: the subtitle sits 28dp below the dock top, not 45dp.
     // Measured off r7-01: the subtitle's ink is 14px (7dp) in (94,102,119). Ours was 12px and
     // lighter (118,126,145); the top of the line was already in the right place.
-    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 27.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 20.0, 9.5), font(9.5), Color32::from_rgb(94, 102, 119));
+    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 27.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 14.0, 9.5), font(9.5), Color32::from_rgb(94, 102, 119));
     let rows: [(&str, Ic, u8, u8, &str); 11] = [
         ("Transform", Ic::Edit, P_EDIT, 0, ""),
         ("Keyframes", Ic::DotLine, P_EDIT, 0, ""),
@@ -1392,8 +1393,9 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
     let w = room / items.len() as f32;
     for (i, (label, pg, ic)) in items.iter().enumerate() {
         let r = Rect::from_center_size(pos2(strip.min.x + w * (i as f32 + 0.5), strip.center().y), vec2(40.0, 40.0));
-        let on = page == *pg || (*pg == P_LAYERS && page == P_PREVIEW);
-        if icon_btn(ui, &format!("strip{pg}"), r, label, *ic, on, p) {
+        // Measured off r7-02: the drawing's strip is plain glyphs with the blue circle only on the
+        // add button, so the open destination is not a filled circle.
+        if icon_btn(ui, &format!("strip{pg}"), r, label, *ic, false, p) {
             PAGE.store(*pg, Ordering::Relaxed);
             PANEL_OPEN.store(1, Ordering::Relaxed);
         }
@@ -5253,6 +5255,13 @@ mod nova_shell {
                         if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
                             eprintln!("mockup fixture: {path} on {name} failed: {e}");
                         }
+                    }
+                    // The drawing's blend row reads Screen for the selected layer.
+                    if let Err(e) = session.execute(
+                        "layer.setBlendMode",
+                        json!({"layers": [lid], "mode": "Screen"}),
+                    ) {
+                        eprintln!("mockup fixture: blend mode on {name} failed: {e}");
                     }
                     // The drawing's word reads upright: no rotation on either layer.
                     if let Err(e) = session.execute(
