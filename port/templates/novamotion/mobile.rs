@@ -5225,6 +5225,9 @@ mod nova_shell {
             session
                 .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "name": "Beach promo", "background": "#05070c"}))
                 .expect("comp.new");
+            // Measured off the drawings: r7-01 names the shape layer "Shape Layer 1", r7-02 names
+            // it "Shape 1" in the layer row and on its bar, so each fixture uses its own drawing's.
+            let shape_name = if w >= 900.0 { "Shape Layer 1" } else { "Shape 1" };
             // Bottom of the stack first, so the layer order matches the drawing.
             let steps: [(&str, serde_json::Value); 4] = [
                 ("layer.newSolid", json!({"color": "#0d1117", "width": 1920, "height": 1080, "name": "Footage A"})),
@@ -5236,7 +5239,7 @@ mod nova_shell {
                 // size 170, so the size comes down to 131 to match the cap height and the tracking opens
                 // the 354 comp px the drawing has between the first and last letter.
                 ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 131, "tracking": 71})),
-                ("layer.newShape", json!({"kind": "ellipse", "name": "Shape 1"})),
+                ("layer.newShape", json!({"kind": "ellipse", "name": shape_name})),
             ];
             for (cmd, args) in steps {
                 // The landscape drawing lists three layers, the portrait one four.
@@ -5250,10 +5253,11 @@ mod nova_shell {
             // The drawing's picture: the ring centred in the frame with MOTION across it.
             for (name, pos, scale) in [
                 // The ellipse is built at its own size, so the sheet reads Scale 100% - 100%.
-                // Measured off r7-01: the drawing's ring is 312px across with a 180px hole where
-                // 100% gives 284 and 161, so the ellipse is scaled to 110% (836 comp px outer, 483
-                // hole against the drawing's 836 and 483).
-                ("Shape 1", [960.0_f64, 540.0, 0.0], [110.0_f64, 110.0, 100.0]),
+                // Measured off r7-01: the drawing's ring is 312px across with a 180px hole where the
+                // 600px ellipse gives 284 and 161. The sheet reads Scale 100% in both drawings, so the
+                // ellipse and its stroke are built 10% larger instead of scaling the layer (836 comp px
+                // outer, 483 hole, the drawing's own numbers).
+                (shape_name, [960.0_f64, 540.0, 0.0], [100.0_f64, 100.0, 100.0]),
                 ("TITLE", [960.0, 540.0, 0.0], [100.0, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
@@ -5264,11 +5268,6 @@ mod nova_shell {
                         if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
                             eprintln!("mockup fixture: {path} on {name} failed: {e}");
                         }
-                    }
-                    // The drawing's picture has no 3D axis gizmo over it, and the viewer draws one
-                    // on any 3D layer, so the fixture's layers are switched out of 3D.
-                    if let Err(e) = session.execute("layer.switch", json!({"layers": [lid], "switch": "threeD", "value": false})) {
-                        eprintln!("mockup fixture: threeD off on {name} failed: {e}");
                     }
                     // The drawing's blend row reads Screen for the selected layer.
                     if let Err(e) = session.execute(
@@ -5314,7 +5313,7 @@ mod nova_shell {
             }
             // The drawing shows keyframes on the Shape and TITLE bars; give both layers two so the
             // bars draw them where the drawing has them.
-            for (name, times) in [("Shape 1", (2.5_f64, 6.0_f64)), ("TITLE", (2.6, 5.6))] {
+            for (name, times) in [(shape_name, (2.5_f64, 6.0_f64)), ("TITLE", (2.6, 5.6))] {
                 if let Some(lid) = session
                     .active_comp()
                     .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
@@ -5332,27 +5331,28 @@ mod nova_shell {
                     }
                 }
             }
-            // The drawing's layers are flat: a 3D layer draws an axis gizmo over the picture that
-            // the design does not have.
-            for name in ["Shape 1", "TITLE", "Light 1"] {
+            // The drawing's layers are flat. The engine's switch is spelled "threeD"; "3d" is not a
+            // switch it knows. This is not what draws the corner axes: those come from any 3D layer
+            // in the comp, and a light always is 3D, which is why the viewer preference is off above.
+            for name in [shape_name, "TITLE", "Light 1"] {
                 if let Some(lid) = session
                     .active_comp()
                     .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
                 {
-                    if let Err(e) = session.execute("layer.setSwitch", json!({"layers": [lid], "switch": "3d", "value": false})) {
+                    if let Err(e) = session.execute("layer.setSwitch", json!({"layers": [lid], "switch": "threeD", "value": false})) {
                         eprintln!("mockup fixture: 3d switch off on {name} failed: {e}");
                     }
                 }
             }
             if let Some(lid) = session
                 .active_comp()
-                .and_then(|c| c.layers.iter().find(|l| l.name == "Shape 1").map(|l| l.id.0))
+                .and_then(|c| c.layers.iter().find(|l| l.name == shape_name).map(|l| l.id.0))
             {
                 // The drawing's ring, through the command the header's Fill/Stroke control runs:
                 // no fill, a radial gradient stroke wide enough to read as a ring.
                 if let Err(e) = session.execute(
                     "shape.fillStroke",
-                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 172}),
+                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 189.2}),
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
@@ -5362,7 +5362,7 @@ mod nova_shell {
                 }
                 // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
                 for (path, v) in [
-                    ("contents/group/contents/ellipse/size", json!([600.0, 600.0])),
+                    ("contents/group/contents/ellipse/size", json!([660.0, 660.0])),
                     (
                         "contents/group/contents/gstroke/colors",
                         json!({"colors": [[0.0, [0.30, 0.72, 0.75, 1.0]], [0.5, [0.62, 0.64, 0.68, 1.0]], [1.0, [0.95, 0.55, 0.25, 1.0]]], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
@@ -5375,7 +5375,7 @@ mod nova_shell {
             }
             let shape = session
                 .active_comp()
-                .and_then(|c| c.layers.iter().find(|l| l.name == "Shape 1").map(|l| l.id.0));
+                .and_then(|c| c.layers.iter().find(|l| l.name == shape_name).map(|l| l.id.0));
             if let Err(e) = session.execute("time.set", json!({"time": 4.12})) {
                 eprintln!("mockup fixture: time.set failed: {e}");
             }
@@ -5397,6 +5397,10 @@ mod nova_shell {
             hz.state_mut().ui.start_screen = false;
             // The drawing shows the selected layer's box and handles over the picture.
             hz.state_mut().ui.viewer.show_layer_controls = true;
+            // The corner X/Y/Z reference axes are drawn whenever the comp holds any 3D layer, and a
+            // light is always 3D (is_3d() is true for lights), so the fixture turns the viewer
+            // preference off: neither drawing has them in the frame.
+            hz.state_mut().session.prefs.three_d.show_reference_axes = false;
             // Both drawings have the Shape layer selected: the portrait sheet's header names it and
             // its bar carries the selection outline.
             hz.state_mut().session.state.selected_layers =
