@@ -16,6 +16,10 @@ static ORIENT: AtomicU8 = AtomicU8::new(0);
 static PAGE: AtomicU8 = AtomicU8::new(0);
 static SHEET: AtomicU8 = AtomicU8::new(0);
 static EDIT_TAB: AtomicU8 = AtomicU8::new(0);
+/// Which row of the dock's section index is the open one (0 = Transform). The index draws its
+/// highlight from this rather than from the page, because Transform, Keyframes, Mask, 3D and
+/// Blend & matte all open the same page and tab, so a page-keyed highlight lit five rows at once.
+static DOCK_ROW: AtomicU8 = AtomicU8::new(0);
 static FULL_TL: AtomicU8 = AtomicU8::new(0);
 /// Height of the phone's panel sheet in points (0 = the default share of the screen).
 static SHEET_H: AtomicU16 = AtomicU16::new(0);
@@ -861,16 +865,13 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     child.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
-        for (label, ic, pg, tab, cat) in rows {
+        for (i, (label, ic, pg, tab, cat)) in rows.into_iter().enumerate() {
             let (rowr, _) = ui.allocate_exact_size(vec2(w, row_h), Sense::hover());
             ui.add_space(pitch - row_h);
             let rr = Rect::from_min_size(pos2(rowr.min.x + 6.0, rowr.min.y), vec2((w - 12.0).max(20.0), row_h));
-            // The dock marks the section whose content the editor is showing. The layer list and
-            // the preview both leave the transform panel open, which is the row the drawing lights.
-            let cur = PAGE.load(Ordering::Relaxed);
-            let editing = cur == P_PREVIEW || cur == P_LAYERS;
-            let on = (cur == pg || (editing && pg == P_EDIT && tab == 0))
-                && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
+            // The dock marks the section that was opened, tracked in DOCK_ROW: the drawing lights
+            // exactly one row, and five of these rows share the transform page and tab.
+            let on = DOCK_ROW.load(Ordering::Relaxed) as usize == i;
             let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
             let fill = if on {
@@ -892,6 +893,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 10.0, rr.center().y), 10.0, p.dim);
             }
             if resp.clicked() {
+                DOCK_ROW.store(i as u8, Ordering::Relaxed);
                 if !cat.is_empty() {
                     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("nova-fx-cat"), cat.to_string()));
                 }
@@ -1267,8 +1269,15 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         // The drawing's chips in its order. Keyframes and Mask borrow the Transform and Effects
         // pages until their own pages exist; the inner Layer / Effect controls / Text tabs stay
         // reachable inside those pages.
-        let chips: [(&str, u8, u8); 5] =
-            [("Transform", P_EDIT, 0), ("Keyframes", P_EDIT, 0), ("Effects", P_EFFECTS, 3), ("Mask", P_EFFECTS, 3), ("More", P_MORE, 4)];
+        // Each chip also names the dock row it opens, so the section index lights the same row
+        // whether the section was opened from the sheet or from the index itself.
+        let chips: [(&str, u8, u8, u8); 5] = [
+            ("Transform", P_EDIT, 0, 0),
+            ("Keyframes", P_EDIT, 0, 1),
+            ("Effects", P_EFFECTS, 3, 2),
+            ("Mask", P_EFFECTS, 3, 3),
+            ("More", P_MORE, 4, 10),
+        ];
         // The drawing's five chips are equal pills that share the sheet's width between them,
         // not pills sized to their own label.
         let shown = if tight { 0 } else { chips.len() };
@@ -1280,7 +1289,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         };
         let mut x = sheet.min.x + 12.0;
         static EDIT_CHIP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-        for (ci, (label, pg, tab)) in chips.into_iter().take(shown).enumerate() {
+        for (ci, (label, pg, tab, drow)) in chips.into_iter().take(shown).enumerate() {
             // Transform and Keyframes share a page and a tab, so the chip that was tapped is what
             // marks the open one; keying on the page alone lit both.
             let on = page == pg
@@ -1297,6 +1306,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             // Keyed by the label: two chips can point at the same page and tab, and a shared id
             // makes egui paint its duplicate-id banner across the sheet.
             if tap(ui, &format!("chip-{label}"), cr, label, on, p, T_SMALL) {
+                DOCK_ROW.store(drow, Ordering::Relaxed);
                 PAGE.store(pg, Ordering::Relaxed);
                 if pg == P_EDIT {
                     EDIT_TAB.store(tab, Ordering::Relaxed);
@@ -5255,6 +5265,12 @@ mod nova_shell {
             // its bar carries the selection outline.
             hz.state_mut().session.state.selected_layers =
                 shape.map(|id| vec![effectcraft_engine::project::LayerId(id)]).unwrap_or_default();
+            eprintln!(
+                "mockup fixture {tag}: PAGE={} DOCK_ROW={} EDIT_TAB={}",
+                PAGE.load(Ordering::Relaxed),
+                DOCK_ROW.load(Ordering::Relaxed),
+                EDIT_TAB.load(Ordering::Relaxed)
+            );
             // The picture is a frame rendered on a worker thread, so a fixed number of UI steps
             // can finish before it lands and the preview shows only the comp background. Pump the
             // UI while the worker renders, then settle.
