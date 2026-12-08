@@ -1281,10 +1281,13 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         top += 18.0;
         let head = Rect::from_min_size(pos2(sheet.min.x, top), vec2(sheet.width(), 28.0));
         let (title, sub) = sheet_title(app, page);
-        let shown = fit_text(&title, head.width() - 140.0, T_STRONG);
-        ui.painter().text(pos2(head.min.x + 12.0, head.center().y), Align2::LEFT_CENTER, &shown, font(T_STRONG), p.text);
+        // Measured off r7-02: the drawing's sheet name is 22px of ink where 12dp gives 17, so the
+        // name carries its own size rather than the dock's section-title size.
+        const SHEET_NAME: f32 = 15.5;
+        let shown = fit_text(&title, head.width() - 140.0, SHEET_NAME);
+        ui.painter().text(pos2(head.min.x + 12.0, head.center().y), Align2::LEFT_CENTER, &shown, font(SHEET_NAME), p.text);
         if !sub.is_empty() {
-            let sx = head.min.x + 12.0 + text_w(&shown, T_STRONG) + 6.0;
+            let sx = head.min.x + 12.0 + text_w(&shown, SHEET_NAME) + 6.0;
             ui.painter().text(pos2(sx, head.center().y), Align2::LEFT_CENTER, &sub, font(T_LABEL), p.dim);
         }
         let done = Rect::from_min_size(pos2(head.max.x - 62.0, head.center().y - 13.0), vec2(50.0, 26.0));
