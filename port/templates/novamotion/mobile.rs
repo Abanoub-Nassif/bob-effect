@@ -2042,7 +2042,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     let tx = |t: f64| x0 + (((t - start) / view).clamp(0.0, 1.0) as f32) * (x1 - x0);
 
     let ruler_h = TL_RULER;
-    let steps = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0];
+    let steps = [0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 30.0, 60.0];
     let step = steps.iter().copied().find(|s| ((*s / view) as f32) * (x1 - x0) >= 64.0).unwrap_or(60.0);
     let mut tick = (start / step).floor() * step;
     while tick <= start + view + 1e-6 {
@@ -4911,12 +4911,16 @@ mod nova_shell {
                 .with_context_setup(crate::framework::install_headless)
                 .build_eframe(|_| EffectcraftApp::new(session));
             LAYOUT.store(1, Ordering::Relaxed);
-            PAGE.store(P_PREVIEW, Ordering::Relaxed);
+            // The drawing has the section index open on the right, and no editor gizmos over the
+            // picture: selection handles, the light gizmo and the axis arrows are all chrome.
+            PAGE.store(P_DOCK, Ordering::Relaxed);
             SHEET.store(0, Ordering::Relaxed);
-            PANEL_OPEN.store(0, Ordering::Relaxed);
+            PANEL_OPEN.store(1, Ordering::Relaxed);
             FULL_TL.store(0, Ordering::Relaxed);
             FOCUS.store(0, Ordering::Relaxed);
             hz.state_mut().ui.start_screen = false;
+            hz.state_mut().ui.viewer.show_layer_controls = false;
+            hz.state_mut().session.state.selected_layers.clear();
             hz.run_steps(8);
             shot(&mut hz, tag);
         }
