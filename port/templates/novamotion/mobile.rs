@@ -1212,10 +1212,8 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         // and the field being typed into, keeps real height instead of vanishing.
         let tight = (strip.min.y - 4.0) - top < 240.0;
         // The tools live in the sheet: a phone in portrait has no rail to put them on.
-        if page != P_MORE && !tight {
-            tool_row(app, ui, Rect::from_min_size(pos2(sheet.min.x + 6.0, top), vec2(sheet.width() - 12.0, 38.0)), p);
-            top += 40.0;
-        }
+        // The drawing's sheet has no tool row: the chips come straight under the header, and the
+        // tools live on the More page's Tools row (and in the strip's + for adding).
         // The drawing's chips in its order. Keyframes and Mask borrow the Transform and Effects
         // pages until their own pages exist; the inner Layer / Effect controls / Text tabs stay
         // reachable inside those pages.
@@ -1587,6 +1585,7 @@ fn page_body(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) 
 }
 
 /// One row of tools: select, hand, zoom, orbit, type, more, and the + that adds things.
+#[allow(dead_code)]
 fn tool_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     use crate::state::Tool;
     let items: [(&str, Option<Tool>, Ic); 7] = [
@@ -3936,7 +3935,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let full = FULL_TL.load(Ordering::Relaxed) == 1;
     let tl_label = if full { "Simple" } else { "Full" };
     let tl_hint = if full { "Back to the editor" } else { "Timeline on its own" };
-    let rows: [(&str, &str, &str, Ic, &str); 11] = [
+    let rows: [(&str, &str, &str, Ic, &str); 12] = [
         ("Save project", "file.save", "Save to this device", Ic::Save, "file.save"),
         ("Open project", "file.open", "Open a saved project", Ic::Open, "file.open"),
         ("New project", "file.newProject", "Start from scratch", Ic::New, "file.newProject"),
@@ -3948,6 +3947,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ("All commands", "@commands", "Every menu command", Ic::Effects, "@commands"),
         ("Effect controls", "@fx", "The selected effect's settings", Ic::Effects, "@fx"),
         ("Text controls", "@text", "Type, font, size", Ic::Text, "@text"),
+        ("Tools", "@tools", "Select, hand, zoom, orbit, type", Ic::Cursor, "@tools"),
     ];
     let per_col = if two { (rows.len() as f32 / 2.0).ceil() } else { rows.len() as f32 };
     let step = ((body.height() - 16.0) / per_col).clamp(26.0, 76.0);
@@ -3969,6 +3969,7 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
                     PAGE.store(P_EDIT, Ordering::Relaxed);
                     EDIT_TAB.store(2, Ordering::Relaxed);
                 }
+                "@tools" => TOOL_SHEET.store(1, Ordering::Relaxed),
                 "@updates" => PAGE.store(P_UPDATES, Ordering::Relaxed),
                 "@about" => PAGE.store(P_ABOUT, Ordering::Relaxed),
                 "@commands" => PAGE.store(P_COMMANDS, Ordering::Relaxed),
