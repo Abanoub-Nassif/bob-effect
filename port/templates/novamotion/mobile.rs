@@ -4901,6 +4901,10 @@ mod nova_shell {
         let cube = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.name.to_lowercase().contains("cube")).map(|l| l.id.0));
         if let Some(cid) = cube {
             hz.state_mut().session.state.selected_layers = vec![effectcraft_engine::project::LayerId(cid)];
+            eprintln!(
+                "mockup fixture: selected layers = {:?}",
+                hz.state().session.state.selected_layers.iter().map(|l| l.0).collect::<Vec<_>>()
+            );
         }
         hz.run_steps(3);
         shot(&mut hz, "phone-portrait-3d-added");
