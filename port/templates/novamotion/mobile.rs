@@ -1491,7 +1491,13 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
         // controls are the band's first row, inside its 163dp, which is where the drawing has them
         // at y 528 to 593 against a band that starts at 514.
         let band = Rect::from_min_max(pos2(body.min.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
-        let transport = Rect::from_min_size(band.min, vec2(band.width(), TRANSPORT_H));
+        // Measured off r7-01: the drawing's play button is at x=442, under the picture's left edge,
+        // not at the band's left edge where ours was 220dp off. The zoom and fullscreen chips still
+        // ride the band's right end because the row ends where the band does.
+        let transport = Rect::from_min_size(
+            pos2(frame.min.x, band.min.y),
+            vec2((band.max.x - frame.min.x).max(40.0), TRANSPORT_H),
+        );
         // Measured off r7-01 at the same x: the band's transport strip is (7,8,12) and it carries a
         // 2px (1dp) lighter edge at y=514, (30,32,36). Without both, the strip is the same colour as
         // the picture above it and the band does not read as a band at all.
