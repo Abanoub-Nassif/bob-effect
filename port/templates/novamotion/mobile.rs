@@ -1227,9 +1227,9 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
         card_h = room;
         card_w = card_h * 374.0 / 205.0;
     }
-    // Measured off r7-02: the drawing's picture starts at y=60 and its band at 286.5, so the card
-    // sits 38dp under the bar (8dp put it 30dp high) and the band starts 23.5dp under the card.
-    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 38.0), vec2(card_w, card_h));
+    // Measured off r7-02: the drawing's picture starts at y=116px (58dp), so with the 2dp inset the
+    // card starts at 56dp, not 38. Its band top is 286.5dp, which the sheet at 488dp fixes.
+    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 56.0), vec2(card_w, card_h));
     ui.painter().rect_filled(card, 12.0, p.card);
     // Measured off r7-02: the drawing's picture runs 740 x 401 px (370 x 200 dp) inside the 748 px
     // card, so it is inset 2dp, not the 295/374 (79%) the card was giving it.
@@ -1242,7 +1242,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     // Measured off r7-02: the drawing's band starts at y=573 (286.5dp), 29.5dp under the card's
     // foot, and runs to the sheet's top at 976 (488dp). So it is 201.5dp tall and its play row is
     // the band's first row, inside it, the way the landscape band has it.
-    let tl_top = card.max.y + 23.5;
+    let tl_top = card.max.y + 25.5;
     // Closed, the sheet is only its 48dp strip: the band takes the rest of the window instead of
     // leaving a dead block between the timeline and the strip.
     let tl_bot = if open {
@@ -1251,11 +1251,18 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
         (body.max.y - strip_h).max(tl_top + 60.0)
     };
     let band = Rect::from_min_max(pos2(body.min.x, tl_top), pos2(body.max.x, tl_bot));
-    // The transport reads from the band's own left edge: play at 13, the time from 56, and
-    // fullscreen at the band's right edge.
-    let transport = Rect::from_min_size(pos2(band.min.x + 11.0, band.min.y), vec2(band.width() - 11.0, TRANSPORT_P));
+    // Measured off r7-02: the portrait transport sits ABOVE the band, straddling its top edge (the
+    // drawing's play row runs 261-306dp against a band top of 286.5), not inside it. Having it
+    // inside pushed the layer rows 31.5dp down the band, which is what the portrait diff was.
+    let transport = Rect::from_min_size(
+        pos2(band.min.x + 11.0, band.min.y - TRANSPORT_P + 20.0),
+        vec2(band.width() - 11.0, TRANSPORT_P),
+    );
     play_row(app, ui, transport, p);
-    let tracks = Rect::from_min_max(pos2(band.min.x, band.min.y + TRANSPORT_P), band.max);
+    // Measured off r7-02: the drawing's first layer row is 46.5dp under the band top, so the
+    // ruler and rows block starts 12.5dp into the band. Names and bars share TL_RULER + TL_GAP
+    // from there, which keeps the two columns on the same rows.
+    let tracks = Rect::from_min_max(pos2(band.min.x, band.min.y + 12.5), band.max);
     let rows_top = TL_RULER + TL_GAP;
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
     let (row_h, stride) = tl_metrics(tracks.height(), n, TL_ROW);
@@ -5254,9 +5261,9 @@ mod nova_shell {
             for (name, pos, scale) in [
                 // The ellipse is built at its own size, so the sheet reads Scale 100% - 100%.
                 // Measured off r7-01: the drawing's ring is 312px across with a 180px hole where the
-                // 600px ellipse gives 284 and 161. The sheet reads Scale 100% in both drawings, so the
-                // ellipse and its stroke are built 10% larger instead of scaling the layer (836 comp px
-                // outer, 483 hole, the drawing's own numbers).
+                // rendered ring measured 325px across with a 150px hole against the drawing's 320 and 185,
+                // so the ellipse keeps the outer at 649 and the stroke narrows to 144 for the hole. The
+                // sheet reads Scale 100% in both drawings, so this is geometry, not a layer scale.
                 (shape_name, [960.0_f64, 540.0, 0.0], [100.0_f64, 100.0, 100.0]),
                 ("TITLE", [960.0, 540.0, 0.0], [100.0, 100.0, 100.0]),
             ] {
@@ -5352,7 +5359,7 @@ mod nova_shell {
                 // no fill, a radial gradient stroke wide enough to read as a ring.
                 if let Err(e) = session.execute(
                     "shape.fillStroke",
-                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 189.2}),
+                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 144.0}),
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
@@ -5362,7 +5369,7 @@ mod nova_shell {
                 }
                 // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
                 for (path, v) in [
-                    ("contents/group/contents/ellipse/size", json!([660.0, 660.0])),
+                    ("contents/group/contents/ellipse/size", json!([649.0, 649.0])),
                     (
                         "contents/group/contents/gstroke/colors",
                         json!({"colors": [[0.0, [0.30, 0.72, 0.75, 1.0]], [0.5, [0.62, 0.64, 0.68, 1.0]], [1.0, [0.95, 0.55, 0.25, 1.0]]], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
