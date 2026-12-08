@@ -770,7 +770,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         meta = format!("{} · {:.1} s · selected", layer_look(ly).1, d);
     }
     ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 10.0), Align2::LEFT_TOP, fit_text(&name, r.width() - 24.0, T_TITLE), font(T_TITLE), p.text);
-    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 27.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 24.0, T_LABEL), font(T_LABEL), p.dim);
+    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 45.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 24.0, T_LABEL), font(T_LABEL), p.dim);
     let rows: [(&str, Ic, u8, u8, &str); 11] = [
         ("Transform", Ic::Adjust, P_EDIT, 0, ""),
         ("Keyframes", Ic::Diamond, P_EDIT, 0, ""),
@@ -784,15 +784,15 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ("3D", Ic::Cube, P_EDIT, 0, ""),
         ("More", Ic::More, P_MORE, 255, ""),
     ];
-    let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 46.0), r.max);
-    // All eleven rows fit the dock's own height, as they do in the drawing: the pitch follows the
-    // room rather than a fixed 33dp that pushes the last rows off the bottom.
-    // The drawing's own row pitch is 28.75dp at this size: cap the pitch there so all eleven
-    // rows are on screen rather than the last one falling off the bottom.
-    let pitch = (list.height() / rows.len() as f32).clamp(22.0, 29.0);
+    let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 80.0), r.max);
+    // The drawing's own geometry, measured off r7-01: the subtitle sits 45dp down, the first row
+    // starts at 80dp and the rows step 26dp, which puts all eleven on screen with the last one at
+    // the bottom. The step is the pitch exactly, so the child carries no item spacing of its own.
+    let pitch = 26.0_f32;
     let row_h = (pitch - 3.0).max(19.0);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("nova-dock-index"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
+    child.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
         for (label, ic, pg, tab, cat) in rows {
