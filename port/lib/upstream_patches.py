@@ -741,7 +741,7 @@ elif app == "effectcraft":
     ):
         fixed.append("crates/ui-egui/src/panels/viewer.rs (no navigator bar)")
     if fix(
-        "crates/ui-egui/src/panels/viewer.rs",
+        "crates/ui-egui/src/panels/viewer/view.rs",
         '        p.text(r.left_bottom() + vec2(8.0, -8.0), Align2::LEFT_BOTTOM, label, Tokens::ui(11.0), Color32::from_white_alpha(200));\n',
         "        // The view's name is chrome the design does not carry over the picture.\n",
     ):

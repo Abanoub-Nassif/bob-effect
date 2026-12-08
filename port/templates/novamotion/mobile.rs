@@ -4948,6 +4948,18 @@ mod nova_shell {
                     }
                 }
             }
+            // The drawing's layers are flat: a 3D layer draws an axis gizmo over the picture that
+            // the design does not have.
+            for name in ["Shape 1", "TITLE"] {
+                if let Some(lid) = session
+                    .active_comp()
+                    .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
+                {
+                    if let Err(e) = session.execute("layer.setSwitch", json!({"layers": [lid], "switch": "3d", "value": false})) {
+                        eprintln!("mockup fixture: 3d switch off on {name} failed: {e}");
+                    }
+                }
+            }
             let shape = session
                 .active_comp()
                 .and_then(|c| c.layers.iter().find(|l| l.name == "Shape 1").map(|l| l.id.0));
@@ -4970,7 +4982,8 @@ mod nova_shell {
             FULL_TL.store(0, Ordering::Relaxed);
             FOCUS.store(0, Ordering::Relaxed);
             hz.state_mut().ui.start_screen = false;
-            hz.state_mut().ui.viewer.show_layer_controls = false;
+            // The drawing shows the selected layer's box and handles over the picture.
+            hz.state_mut().ui.viewer.show_layer_controls = true;
             // Both drawings have the Shape layer selected: the portrait sheet's header names it and
             // its bar carries the selection outline.
             hz.state_mut().session.state.selected_layers =
