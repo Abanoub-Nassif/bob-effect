@@ -5249,7 +5249,10 @@ mod nova_shell {
             // The drawing's picture: the ring centred in the frame with MOTION across it.
             for (name, pos, scale) in [
                 // The ellipse is built at its own size, so the sheet reads Scale 100% - 100%.
-                ("Shape 1", [960.0_f64, 540.0, 0.0], [100.0_f64, 100.0, 100.0]),
+                // Measured off r7-01: the drawing's ring is 312px across with a 180px hole where
+                // 100% gives 284 and 161, so the ellipse is scaled to 110% (836 comp px outer, 483
+                // hole against the drawing's 836 and 483).
+                ("Shape 1", [960.0_f64, 540.0, 0.0], [110.0_f64, 110.0, 100.0]),
                 ("TITLE", [960.0, 540.0, 0.0], [100.0, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
