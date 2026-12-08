@@ -1871,7 +1871,8 @@ fn layer_rows(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f3
         .map(|c| {
             c.layers
                 .iter()
-                .map(|l| (l.id, l.name.clone(), layer_look(l).0, l.switches.video))
+                .enumerate()
+                .map(|(i, l)| (l.id, l.name.clone(), bar_hue(i), l.switches.video))
                 .collect()
         })
         .unwrap_or_default();
@@ -1902,16 +1903,17 @@ fn layer_rows(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f3
         }
         let tick = Rect::from_center_size(pos2(rect.min.x + 7.0, rect.center().y), vec2(3.0, (row_h * 0.55).min(16.0)));
         ui.painter().rect_filled(tick, 1.5, Color32::from_rgb(hue.0, hue.1, hue.2));
+        // 12dp names in a 124dp column, so "Shape Layer 1" fits whole, as it does in the drawing.
         ui.painter().text(
             pos2(rect.min.x + 16.0, rect.center().y),
             Align2::LEFT_CENTER,
-            fit_text(name, rect.width() - 44.0, T_BODY),
-            font(T_BODY),
+            fit_text(name, rect.width() - 34.0, 12.0),
+            font(12.0),
             p.text,
         );
         let eye = ui.interact(eye_r, egui::Id::new(("nova-leye", i)), Sense::click());
         eye.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(if *vis { "Hide layer" } else { "Show layer" })));
-        draw_icon(ui, if *vis { Ic::Eye } else { Ic::EyeOff }, eye_r.center(), 12.0, if *vis { p.dim } else { p.text });
+        draw_icon(ui, if *vis { Ic::Eye } else { Ic::EyeOff }, eye_r.center(), 16.0, if *vis { p.dim } else { p.text });
         if eye.clicked() {
             toggle = Some((id.0, !*vis));
         }
@@ -1991,6 +1993,20 @@ const CLIP_HUES: [(u8, u8, u8); 5] = [(75, 127, 224), (255, 130, 100), (138, 92,
 
 /// The colour and the word the drawing gives each kind of layer: adjustment blue, shape
 /// orange, light yellow, camera green, text pink.
+/// The bars take their colour from their place in the stack, the way the drawing has them:
+/// amber, cyan, pink, blue from the top row down.
+const BAR_HUES: [(u8, u8, u8); 4] = [(255, 194, 75), (120, 220, 230), (255, 116, 168), (75, 127, 224)];
+
+fn bar_hue(i: usize) -> (u8, u8, u8) {
+    BAR_HUES[i % BAR_HUES.len()]
+}
+
+/// Dark text on a light bar, white on a dark one.
+fn bar_text(hue: (u8, u8, u8)) -> Color32 {
+    let l = 0.299 * hue.0 as f32 + 0.587 * hue.1 as f32 + 0.114 * hue.2 as f32;
+    if l > 150.0 { Color32::from_rgb(20, 22, 28) } else { Color32::WHITE }
+}
+
 fn layer_look(l: &effectcraft_engine::project::Layer) -> ((u8, u8, u8), &'static str) {
     use effectcraft_engine::project::LayerSource;
     if l.switches.adjustment {
@@ -2015,7 +2031,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     let (dur, rows): (f64, Vec<(u64, String, f64, f64, (u8, u8, u8))>) = match app.session.active_comp() {
         Some(c) => (
             c.duration.seconds().max(0.01),
-            c.layers.iter().map(|l| (l.id.0, l.name.clone(), l.in_point.seconds(), l.out_point.seconds(), layer_look(l).0)).collect(),
+            c.layers.iter().enumerate().map(|(i, l)| (l.id.0, l.name.clone(), l.in_point.seconds(), l.out_point.seconds(), bar_hue(i))).collect(),
         ),
         None => return,
     };
@@ -2118,7 +2134,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
             clip.rect_stroke(rect, 7.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
         }
         let band = (rect.height() - 13.0).max(8.0);
-        clip.text(pos2(rect.min.x + 6.0, rect.min.y + band * 0.5), Align2::LEFT_CENTER, name, font(T_SMALL), Color32::WHITE);
+        clip.text(pos2(rect.min.x + 6.0, rect.min.y + band * 0.5), Align2::LEFT_CENTER, name, font(T_SMALL), bar_text(*hue));
         // Keyframes sit on the layer's own bar, never in a lane of their own.
         for t in key_times(app, &ctx, *id) {
             if t < start || t > start + view {
