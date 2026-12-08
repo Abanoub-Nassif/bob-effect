@@ -5314,7 +5314,12 @@ mod nova_shell {
                 // high and 7px right of the drawing (ours centred 803, the drawing 796). At 0.755
                 // drawing px per comp px that is +17 and -9 comp px, and the run came out 327 wide
                 // against 323, so the X scale comes down to 122.5%.
-                ("TITLE", [951.0, 572.0, 0.0], [122.5, 100.0, 100.0]),
+                // Measured on shots37 with the position read back as [951, 572, 0]: the layer is where
+                // it was set, and the glyphs still sit 9px high and 4px right of the drawing, so the
+                // transform position does not move the text 1:1 with the comp. Over the last two
+                // builds 17 comp px of Y moved the ink 3-6px and 9 comp px of X moved it 3.5px, so the
+                // step here is +30 comp px down and -10 left rather than the geometric 12 and -4.
+                ("TITLE", [941.0, 602.0, 0.0], [122.5, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
                     .active_comp()
