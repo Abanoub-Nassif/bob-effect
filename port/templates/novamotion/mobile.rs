@@ -186,7 +186,10 @@ const FRAME_T_W: f32 = 600.0;
 const FRAME_T_H: f32 = 338.0;
 const TL_ROW: f32 = 28.0;
 const TL_ROW_VERT: f32 = 48.0;
-const TL_RULER: f32 = 26.0;
+// Measured off r7-01: the drawing's ruler strip runs 68px (34dp) from the band's transport to the
+// first bar, where 26+2 put ours 12px high. 32dp of ruler plus the 2dp gap lands the bars on the
+// drawing's y=650 without changing their 56px height or 60px pitch.
+const TL_RULER: f32 = 32.0;
 const TL_GAP: f32 = 2.0;
 // The settled landscape frame and its transport, measured off the built page.
 const FRAME_W: f32 = 366.0;
@@ -2030,7 +2033,9 @@ fn tools_grid(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
 /// they fit; when a comp has more layers than the band holds, whole rows stay whole and the
 /// finger scroll moves them.
 fn tl_metrics(band_h: f32, n: usize, target: f32) -> (f32, f32) {
-    let area_h = (band_h - TL_RULER - TL_GAP - 6.0).max(18.0);
+    // No extra 6dp reserve: the taller ruler above already accounts for it, and keeping the
+    // subtraction here would shrink the rows below the drawing's 56px.
+    let area_h = (band_h - TL_RULER - TL_GAP).max(18.0);
     let n = n.max(1) as f32;
     let stride = (area_h / n).min(target + TL_GAP).max(18.0);
     let row_h = (stride - TL_GAP).clamp(14.0, target);
