@@ -1085,7 +1085,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
     let w = body.width();
     let h = body.height();
-    let strip_h = 48.0;
+    let strip_h = 50.0;
     let tl_h = TL_H.min((h * 0.34).max(88.0));
     let stage_w = (w - 24.0).max(80.0);
     let ratio = comp_ratio(app);
@@ -1108,16 +1108,25 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
         strip_h
     };
     let room = (h - tl_h - sheet_min - 8.0 - TRANSPORT_P - 6.0).max(48.0);
-    let mut fw = (room * ratio).min(stage_w).min(FRAME_W);
-    let fh = (fw / ratio).max(18.0);
-    fw = fh * ratio;
-    let frame = Rect::from_min_size(pos2(body.min.x + (w - fw) * 0.5, body.min.y + 8.0), vec2(fw, fh));
+    // The preview card: 374 x 205 with a 12dp radius and the picture 295 x 158 inside it. A
+    // narrower screen scales both together and a short window shrinks the card, never the ratio.
+    let mut card_w = (w - 16.0).min(374.0);
+    let mut card_h = card_w * 205.0 / 374.0;
+    if card_h > room {
+        card_h = room;
+        card_w = card_h * 374.0 / 205.0;
+    }
+    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 8.0), vec2(card_w, card_h));
+    ui.painter().rect_filled(card, 12.0, p.card);
+    let frame = Rect::from_center_size(card.center(), vec2(card_w * 295.0 / 374.0, card_h * 158.0 / 205.0));
     let viewer = panels::viewers::active_panel(app);
     panel(app, ui, viewer, frame);
     if GRID.load(Ordering::Relaxed) == 1 {
         draw_guides(ui, frame);
     }
-    let transport = Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), TRANSPORT_P));
+    // The transport reads from the card's own left edge: play at 13, the time from 56, and
+    // fullscreen at the card's right edge.
+    let transport = Rect::from_min_size(pos2(card.min.x + 11.0, card.max.y + 6.0), vec2(card.width() - 11.0, TRANSPORT_P));
     play_row(app, ui, transport, p);
     let tl_top = transport.max.y + 8.0;
     // Closed, the sheet is only its 48dp strip: the band takes the rest of the window instead of
