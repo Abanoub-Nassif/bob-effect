@@ -4954,7 +4954,7 @@ mod nova_shell {
             let steps: [(&str, serde_json::Value); 4] = [
                 ("layer.newSolid", json!({"color": "#0d1117", "width": 1920, "height": 1080, "name": "Footage A"})),
                 ("layer.newLight", json!({"name": "Light 1"})),
-                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 96})),
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 170})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": "Shape 1"})),
             ];
             for (cmd, args) in steps {
@@ -4976,7 +4976,7 @@ mod nova_shell {
                     .active_comp()
                     .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
                 {
-                    for (path, v) in [("transform/position", pos), ("transform/scale", scale)] {
+                    for (path, v) in [("transform/position", pos), ("transform/scale", scale), ("transform/rotation", 0.0)] {
                         if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
                             eprintln!("mockup fixture: {path} on {name} failed: {e}");
                         }
@@ -5023,7 +5023,7 @@ mod nova_shell {
                 // no fill, a radial gradient stroke wide enough to read as a ring.
                 if let Err(e) = session.execute(
                     "shape.fillStroke",
-                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 120}),
+                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 172}),
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
@@ -5033,7 +5033,7 @@ mod nova_shell {
                 }
                 // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
                 for (path, v) in [
-                    ("contents/group/contents/ellipse/size", json!([420.0, 420.0])),
+                    ("contents/group/contents/ellipse/size", json!([600.0, 600.0])),
                     (
                         "contents/group/contents/gstroke/colors",
                         json!({"colors": [[0.0, [0.30, 0.72, 0.75, 1.0]], [0.5, [0.62, 0.64, 0.68, 1.0]], [1.0, [0.95, 0.55, 0.25, 1.0]]], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
