@@ -163,7 +163,9 @@ const TOPBAR_P: f32 = 48.0;
 const TOPBAR_T: f32 = 52.0;
 const RAIL_W: f32 = 46.0;
 const TOOLMENU_W: f32 = 138.0;
-const DOCK_W: f32 = 302.0;
+const DOCK_W: f32 = 140.0;
+/// A section opened in place needs the room its property rows take; the index itself is narrow.
+const DOCK_W_OPEN: f32 = 240.0;
 const DOCK_W_TABLET: f32 = 298.0;
 const DOCK_W_VERT: f32 = 236.0;
 const LAYERCOL_L: f32 = 124.0;
@@ -710,6 +712,13 @@ fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     ui.painter().line_segment([pos2(r.max.x, r.min.y), r.max], egui::Stroke::new(1.0, p.line));
     let side = 38.0_f32;
     let mut y = r.min.y + 6.0 + side * 0.5;
+    // Fullscreen first, the way the mockup's rail starts: the picture alone, transport and all.
+    let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
+    if icon_btn(ui, "vrail-expand", rr, "Fullscreen preview", Ic::Expand, FOCUS.load(Ordering::Relaxed) == 1, p) {
+        let on = FOCUS.load(Ordering::Relaxed) == 1;
+        FOCUS.store(if on { 0 } else { 1 }, Ordering::Relaxed);
+    }
+    y += side + 4.0;
     let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
     if icon_btn(ui, "vrail-grid", rr, "Grid", Ic::Grid, GRID.load(Ordering::Relaxed) == 1, p) {
         let on = GRID.load(Ordering::Relaxed) == 1;
@@ -753,46 +762,57 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 10.0), Align2::LEFT_TOP, fit_text(&name, r.width() - 24.0, T_TITLE), font(T_TITLE), p.text);
     ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 27.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 24.0, T_LABEL), font(T_LABEL), p.dim);
-    let rows: [(&str, Ic, u8, u8); 6] = [
-        ("Transform", Ic::Adjust, P_EDIT, 0),
-        ("Text", Ic::Text, P_EDIT, 2),
-        ("Effects", Ic::Effects, P_EFFECTS, 255),
-        ("Clip actions", Ic::Cut, P_CLIP, 255),
-        ("Media", Ic::Media, P_MEDIA, 255),
-        ("More", Ic::More, P_MORE, 255),
+    let rows: [(&str, Ic, u8, u8, &str); 11] = [
+        ("Transform", Ic::Adjust, P_EDIT, 0, ""),
+        ("Keyframes", Ic::Diamond, P_EDIT, 0, ""),
+        ("Effects", Ic::Effects, P_EFFECTS, 255, ""),
+        ("Mask", Ic::Shape, P_EDIT, 0, ""),
+        ("Text", Ic::Text, P_EDIT, 2, ""),
+        ("Blend & matte", Ic::Layers, P_EDIT, 0, ""),
+        ("Colour", Ic::Adjust, P_EFFECTS, 255, "Color Correction"),
+        ("Audio", Ic::Light, P_EFFECTS, 255, "Audio"),
+        ("Speed", Ic::Cube, P_EFFECTS, 255, "Time"),
+        ("3D", Ic::Cube, P_EDIT, 0, ""),
+        ("More", Ic::More, P_MORE, 255, ""),
     ];
-    let mut y = r.min.y + 46.0;
-    for (label, ic, pg, tab) in rows {
-        if y + 32.0 > r.max.y {
-            break;
-        }
-        let rr = Rect::from_min_size(pos2(r.min.x + 6.0, y), vec2(r.width() - 12.0, 32.0));
-        let on = PAGE.load(Ordering::Relaxed) == pg && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
-        let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-        let fill = if on {
-            p.accent.gamma_multiply(0.20)
-        } else if resp.hovered() || resp.is_pointer_button_down_on() {
-            p.card
-        } else {
-            Color32::TRANSPARENT
-        };
-        ui.painter().rect_filled(rr, 9.0, fill);
-        if on {
-            ui.painter().rect_filled(Rect::from_min_size(pos2(rr.min.x, rr.min.y + 6.0), vec2(2.0, rr.height() - 12.0)), 1.0, p.accent);
-        }
-        draw_icon(ui, ic, pos2(rr.min.x + 18.0, rr.center().y), 14.0, if on { p.accent } else { p.dim });
-        ui.painter().text(pos2(rr.min.x + 34.0, rr.center().y), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
-        draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 12.0, rr.center().y), 11.0, p.dim);
-        if resp.clicked() {
-            PAGE.store(pg, Ordering::Relaxed);
-            PANEL_OPEN.store(1, Ordering::Relaxed);
-            if tab != 255 {
-                EDIT_TAB.store(tab, Ordering::Relaxed);
+    let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 46.0), r.max);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("nova-dock-index"));
+    child.set_clip_rect(r.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let w = ui.available_width();
+        for (label, ic, pg, tab, cat) in rows {
+            let (rowr, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+            ui.add_space(3.0);
+            let rr = Rect::from_min_size(pos2(rowr.min.x + 6.0, rowr.min.y), vec2((w - 12.0).max(20.0), 30.0));
+            let on = PAGE.load(Ordering::Relaxed) == pg && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
+            let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+            let fill = if on {
+                p.accent.gamma_multiply(0.20)
+            } else if resp.hovered() || resp.is_pointer_button_down_on() {
+                p.card
+            } else {
+                Color32::TRANSPARENT
+            };
+            ui.painter().rect_filled(rr, 9.0, fill);
+            if on {
+                ui.painter().rect_filled(Rect::from_min_size(pos2(rr.min.x, rr.min.y + 6.0), vec2(2.0, rr.height() - 12.0)), 1.0, p.accent);
+            }
+            draw_icon(ui, ic, pos2(rr.min.x + 16.0, rr.center().y), 13.0, if on { p.accent } else { p.dim });
+            ui.painter().text(pos2(rr.min.x + 30.0, rr.center().y), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
+            draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 10.0, rr.center().y), 10.0, p.dim);
+            if resp.clicked() {
+                if !cat.is_empty() {
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("nova-fx-cat"), cat.to_string()));
+                }
+                PAGE.store(pg, Ordering::Relaxed);
+                PANEL_OPEN.store(1, Ordering::Relaxed);
+                if tab != 255 {
+                    EDIT_TAB.store(tab, Ordering::Relaxed);
+                }
             }
         }
-        y += 36.0;
-    }
+    });
 }
 
 /// The right dock. Collapsed it is a strip of section icons; open it shows the section list, and a
@@ -1209,28 +1229,31 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
         return;
     }
     let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
-    let right_w = if !open {
+    let focus = FOCUS.load(Ordering::Relaxed) == 1;
+    // One dock on the right and nothing beside it: the section index is 140 wide, a section
+    // opened in place takes the room its rows need, and fullscreen keeps nothing at all.
+    let right_w = if focus {
+        0.0
+    } else if !open {
         RAIL_W
     } else if page == P_DOCK {
-        TOOLMENU_W
+        DOCK_W
     } else {
-        RAIL_W + DOCK_W
+        DOCK_W_OPEN
     };
     let view = Rect::from_min_size(body.min, vec2(RAIL_W, body.height()));
     view_rail(app, ui, view, p);
-    let rail = Rect::from_min_size(pos2(body.max.x - RAIL_W, body.min.y), vec2(RAIL_W, body.height()));
-    if !open {
-        tool_rail(app, ui, rail, p);
-    } else if page == P_DOCK {
+    if right_w > 0.0 {
         dock_col(app, ui, Rect::from_min_max(pos2(body.max.x - right_w, body.min.y), body.max), page, p);
-    } else {
-        tool_rail(app, ui, rail, p);
-        dock_col(app, ui, Rect::from_min_max(pos2(body.max.x - right_w, body.min.y), pos2(rail.min.x, body.max.y)), page, p);
     }
     let stage_w = (body.width() - RAIL_W - right_w).max(80.0);
     let ratio = comp_ratio(app);
     // The timeline keeps a floor of height first; the frame then takes its settled size.
-    let room = (body.height() - 8.0 - 6.0 - TRANSPORT_H - 8.0 - 88.0).max(48.0);
+    let room = if focus {
+        (body.height() - 8.0 - 6.0 - TRANSPORT_H - 8.0).max(48.0)
+    } else {
+        (body.height() - 8.0 - 6.0 - TRANSPORT_H - 8.0 - 88.0).max(48.0)
+    };
     let mut fh = FRAME_H.min(room);
     let mut fw = (fh * ratio).min(FRAME_W).min((stage_w - 16.0).max(40.0));
     fh = (fw / ratio).max(18.0);
@@ -1245,13 +1268,15 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     play_row(app, ui, transport, p);
     let avail = (body.max.y - transport.max.y - 8.0).max(0.0);
     // Short window: the band gives way to the transport instead of drawing up over the picture.
-    let band_h = avail.min(TL_H_LAND).max(avail.min(64.0));
-    let band = Rect::from_min_max(pos2(view.max.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
-    let rows_top = TL_RULER + TL_GAP;
-    let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
-    layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_L, band.max.y)), p, rows_top, row_h, stride);
-    touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_L, band.min.y), band.max), p, row_h, stride);
+    let band_h = if focus { 0.0 } else { avail.min(TL_H_LAND).max(avail.min(64.0)) };
+    if band_h > 0.0 {
+        let band = Rect::from_min_max(pos2(view.max.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
+        let rows_top = TL_RULER + TL_GAP;
+        let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
+        let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
+        layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_L, band.max.y)), p, rows_top, row_h, stride);
+        touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_L, band.min.y), band.max), p, row_h, stride);
+    }
 }
 
 /// A vertical (9:16) composition in a landscape window: layers and timeline on the left, the dock
