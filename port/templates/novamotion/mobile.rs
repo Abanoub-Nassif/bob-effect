@@ -839,7 +839,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     // Measured off r7-01: the name's ink is 20px (10dp) tall, which is a 14dp face; T_TITLE set it
     // 30% larger and 4px lower than the drawing.
-    bold_text(ui, pos2(r.min.x + 12.0, r.min.y + 8.0), Align2::LEFT_TOP, &fit_text(&name, r.width() - 24.0, 10.5), 10.5, p.text);
+    bold_text(ui, pos2(r.min.x + 12.0, r.min.y + 8.0), Align2::LEFT_TOP, &fit_text(&name, r.width() - 24.0, 12.0), 12.0, p.text);
     // The drawing fits "Shape · 12.4 s · selected" on this line, so the subtitle is set a step
     // smaller than a label rather than truncated.
     let meta_size = T_LABEL - 1.0;
