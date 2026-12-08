@@ -1234,7 +1234,9 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
 /// strip with the add button at its foot. Tapping Done folds it down to the strip.
 fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, p: &Pal) {
     let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
-    ui.painter().rect_filled(sheet, 0.0, p.bar);
+    // The drawing's sheet page is (12,15,21): darker than the panel grey (18,21,29) the sheet was
+    // painted, which put a 6,6,8 tint over every pixel of the sheet that is not a card.
+    ui.painter().rect_filled(sheet, 0.0, Color32::from_rgb(12, 15, 21));
     ui.painter().line_segment([sheet.min, pos2(sheet.max.x, sheet.min.y)], egui::Stroke::new(1.0, p.line));
     let strip = Rect::from_min_max(pos2(sheet.min.x, sheet.max.y - 50.0), sheet.max);
     let mut top = sheet.min.y;
