@@ -1549,14 +1549,13 @@ fn tools_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal) {
 /// The layer list beside the timeline. `rows_top` is where its first row starts, measured from the
 /// top of the band, so row n here lines up with row n of the timeline at every index.
 fn layers_column(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, rows_top: f32, row_h: f32, stride: f32) {
-    ui.painter().rect_filled(r, 0.0, p.bar);
+    ui.painter().rect_filled(r, 0.0, p.bg);
     ui.painter().line_segment([pos2(r.max.x, r.min.y), r.max], egui::Stroke::new(1.0, p.line));
     // The header is two pixels shorter than the ruler, so the two rows line up.
     let head = Rect::from_min_size(r.min, vec2(r.width(), (rows_top - TL_GAP).max(12.0)));
-    let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
     ui.painter()
-        .text(pos2(head.min.x + 10.0, head.center().y), Align2::LEFT_CENTER, format!("LAYERS {n}"), font(T_LABEL), p.dim);
-    let add = Rect::from_center_size(pos2(head.max.x - 13.0, head.center().y), vec2(20.0, 20.0));
+        .text(pos2(head.min.x + 10.0, head.center().y), Align2::LEFT_CENTER, "LAYERS", font(T_LABEL), p.dim);
+    let add = Rect::from_center_size(pos2(head.max.x - 13.0, head.center().y), vec2(18.0, 18.0));
     if icon_btn(ui, "col-add", add, "+", Ic::Plus, true, p) {
         SHEET.store(1, Ordering::Relaxed);
     }
@@ -1961,9 +1960,10 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     };
     let now = app.session.time().seconds();
     let selected: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
-    ui.painter().rect_filled(r, 12.0, p.card);
+    ui.painter().rect_filled(r, 0.0, Color32::from_rgb(16, 19, 25));
     let x0 = r.min.x + 10.0;
-    let x1 = (r.max.x - 10.0).max(x0 + 1.0);
+    // The last label is not cut: the ruler and the bars both end by a label's width.
+    let x1 = (r.max.x - 34.0).max(x0 + 1.0);
 
     // Pinch on the timeline zooms the ruler; the chip in the header fits it again.
     if let Some(pos) = ctx.input(|i| i.pointer.hover_pos())
@@ -1988,7 +1988,14 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
         if tick >= start - 1e-6 {
             let x = tx(tick);
             ui.painter().line_segment([pos2(x, r.min.y + 12.0), pos2(x, r.min.y + ruler_h)], egui::Stroke::new(1.0, p.line));
-            ui.painter().text(pos2(x + 3.0, r.min.y + 3.0), Align2::LEFT_TOP, clock(tick), font(T_LABEL), p.dim);
+            let lab = if tick.abs() < 0.05 {
+                "0s".to_string()
+            } else if (tick - tick.round()).abs() < 0.02 {
+                format!("{}s", tick.round() as i64)
+            } else {
+                format!("{tick:.1}s")
+            };
+            ui.painter().text(pos2(x + 3.0, r.min.y + 3.0), Align2::LEFT_TOP, lab, font(T_LABEL), p.dim);
         }
         tick += step;
     }
@@ -2139,8 +2146,8 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     }
 
     let px = tx(now);
-    ui.painter().line_segment([pos2(px, r.min.y + 4.0), pos2(px, r.max.y - 4.0)], egui::Stroke::new(2.0, Color32::WHITE));
-    ui.painter().circle_filled(pos2(px, r.min.y + 6.0), 6.0, Color32::WHITE);
+    // A 2dp amber line with no handle, the way the mockup draws the playhead.
+    ui.painter().line_segment([pos2(px, r.min.y), pos2(px, r.max.y)], egui::Stroke::new(2.0, Color32::from_rgb(255, 193, 75)));
 }
 
 /// The selected layer's keyframe times (its transform properties), cached for a moment so a
