@@ -2297,10 +2297,11 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
             }
             let c = pos2(tx(t), y + row_h * 0.5);
             let d = (row_h * 0.24).clamp(3.5, 6.0);
-            clip.add(egui::Shape::convex_polygon(
+            // Zoomed off r7-01: the drawing's keyframe is an unfilled diamond, a dark ring with the
+            // bar showing through it, not the white solid we drew.
+            clip.add(egui::Shape::closed_line(
                 vec![c + vec2(0.0, -d), c + vec2(d, 0.0), c + vec2(0.0, d), c + vec2(-d, 0.0)],
-                Color32::WHITE,
-                egui::Stroke::NONE,
+                egui::Stroke::new(2.5, Color32::from_rgb(10, 12, 17)),
             ));
         }
         hit.push((rect, *id));
