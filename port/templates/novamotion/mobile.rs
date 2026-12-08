@@ -4914,7 +4914,7 @@ mod nova_shell {
                 ("layer.newSolid", json!({"color": "#2a5bd7", "width": 1920, "height": 1080, "name": "Footage A"})),
                 ("layer.newLight", json!({"name": "Light 1"})),
                 ("layer.newText", json!({"text": "TITLE", "name": "TITLE"})),
-                ("layer.newShape", json!({"kind": "rectangle", "name": "Shape Layer 1"})),
+                ("layer.newShape", json!({"kind": "rectangle", "name": "Shape 1"})),
             ];
             for (cmd, args) in steps {
                 if let Err(e) = session.execute(cmd, args) {
@@ -4923,7 +4923,7 @@ mod nova_shell {
             }
             // The drawing shows keyframes on the Shape and TITLE bars; give both layers two so the
             // bars draw them where the drawing has them.
-            for (name, times) in [("Shape Layer 1", (2.5_f64, 6.0_f64)), ("TITLE", (2.6, 5.6))] {
+            for (name, times) in [("Shape 1", (2.5_f64, 6.0_f64)), ("TITLE", (2.6, 5.6))] {
                 if let Some(lid) = session
                     .active_comp()
                     .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
@@ -4943,7 +4943,7 @@ mod nova_shell {
             }
             let shape = session
                 .active_comp()
-                .and_then(|c| c.layers.iter().find(|l| l.name == "Shape Layer 1").map(|l| l.id.0));
+                .and_then(|c| c.layers.iter().find(|l| l.name == "Shape 1").map(|l| l.id.0));
             if let Err(e) = session.execute("time.set", json!({"time": 4.12})) {
                 eprintln!("mockup fixture: time.set failed: {e}");
             }
@@ -4968,7 +4968,26 @@ mod nova_shell {
             // its bar carries the selection outline.
             hz.state_mut().session.state.selected_layers =
                 shape.map(|id| vec![effectcraft_engine::project::LayerId(id)]).unwrap_or_default();
-            hz.run_steps(8);
+            // The picture is a frame rendered on a worker thread, so a fixed number of UI steps
+            // can finish before it lands and the preview shows only the comp background. Pump the
+            // UI while the worker renders, then settle.
+            for _ in 0..240 {
+                hz.run_steps(1);
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            hz.run_steps(4);
+            if let Some(c) = hz.state().session.active_comp() {
+                let t = effectcraft_time::Tick::from_seconds_f64(4.12);
+                for l in &c.layers {
+                    eprintln!(
+                        "mockup fixture: layer '{}' active={} in={:.2}s out={:.2}s",
+                        l.name,
+                        l.is_active_at(t),
+                        l.in_point.seconds(),
+                        l.out_point.seconds()
+                    );
+                }
+            }
             shot(&mut hz, tag);
         }
     }
