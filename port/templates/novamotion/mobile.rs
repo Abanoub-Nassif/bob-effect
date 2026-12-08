@@ -4961,7 +4961,7 @@ mod nova_shell {
             let steps: [(&str, serde_json::Value); 4] = [
                 ("layer.newSolid", json!({"color": "#0d1117", "width": 1920, "height": 1080, "name": "Footage A"})),
                 ("layer.newLight", json!({"name": "Light 1"})),
-                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 170})),
+                ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 170, "box": [60.0, 340.0, 1800.0, 400.0], "justify": "center"})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": "Shape 1"})),
             ];
             for (cmd, args) in steps {
@@ -5114,8 +5114,9 @@ mod nova_shell {
                 let t = effectcraft_time::Tick::from_seconds_f64(4.12);
                 for l in &c.layers {
                     eprintln!(
-                        "mockup fixture: layer '{}' active={} 3d={} in={:.2}s out={:.2}s",
+                        "mockup fixture: layer '{}' id={} active={} 3d={} in={:.2}s out={:.2}s",
                         l.name,
+                        l.id.0,
                         l.is_active_at(t),
                         l.is_3d(),
                         l.in_point.seconds(),
