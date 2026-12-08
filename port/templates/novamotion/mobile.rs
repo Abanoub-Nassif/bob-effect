@@ -814,7 +814,8 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // The drawing fits "Shape · 12.4 s · selected" on this line, so the subtitle is set a step
     // smaller than a label rather than truncated.
     let meta_size = T_LABEL - 1.0;
-    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 45.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 20.0, meta_size), font(meta_size), p.dim);
+    // Measured off r7-01: the subtitle sits 28dp below the dock top, not 45dp.
+    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 28.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 20.0, meta_size), font(meta_size), p.dim);
     let rows: [(&str, Ic, u8, u8, &str); 11] = [
         ("Transform", Ic::Edit, P_EDIT, 0, ""),
         ("Keyframes", Ic::DotLine, P_EDIT, 0, ""),
@@ -829,7 +830,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ("More", Ic::More, P_MORE, 255, ""),
     ];
     let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 53.0), r.max);
-    // The drawing's own geometry, measured off r7-01: the subtitle sits 45dp down, the first row
+    // The drawing's own geometry, measured off r7-01: the subtitle sits 28dp down, the first row
     // starts at 53dp and the rows step 28.6dp, which puts all eleven on screen with the last one
     // at the bottom. The step is the pitch exactly, so the child carries no item spacing of its own.
     let pitch = 28.6_f32;
@@ -843,10 +844,11 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let (rowr, _) = ui.allocate_exact_size(vec2(w, row_h), Sense::hover());
             ui.add_space(pitch - row_h);
             let rr = Rect::from_min_size(pos2(rowr.min.x + 6.0, rowr.min.y), vec2((w - 12.0).max(20.0), row_h));
-            // The preview is the editor with the dock still up, so the drawing's highlighted
-            // Transform row is the open one there too.
+            // The dock marks the section whose content the editor is showing. The layer list and
+            // the preview both leave the transform panel open, which is the row the drawing lights.
             let cur = PAGE.load(Ordering::Relaxed);
-            let on = (cur == pg || (cur == P_PREVIEW && pg == P_EDIT && tab == 0))
+            let editing = cur == P_PREVIEW || cur == P_LAYERS;
+            let on = (cur == pg || (editing && pg == P_EDIT && tab == 0))
                 && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
             let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
