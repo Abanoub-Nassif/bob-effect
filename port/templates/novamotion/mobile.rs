@@ -4193,6 +4193,15 @@ mod nova_shell {
         shot(&mut hz, &format!("{tag}-fx-list"));
         let lid0 = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
         let fx_name = effectcraft_engine::effects::all().into_iter().find(|e| e.category == "Blur & Sharpen").map(|e| e.name).expect("no blur effect");
+        // What the engine really offers, printed once. The mask, colour, audio and speed pages
+        // get built from this list rather than from effect names guessed off the spec.
+        if tag == "phone-landscape" {
+            eprintln!("[{tag}] fx-categories: {}", effectcraft_engine::effects::categories().join(" | "));
+            let allfx: Vec<String> = effectcraft_engine::effects::all().iter().map(|e| format!("{}::{}", e.category, e.name)).collect();
+            eprintln!("[{tag}] fx-catalogue: {}", allfx.join(" ; "));
+            let cmds: Vec<String> = crate::menus::menu_items(&hz).iter().map(|it| format!("{}::{}", it.id, it.label)).collect();
+            eprintln!("[{tag}] commands: {}", cmds.join(" ; "));
+        }
         let mut applied = false;
         for _ in 0..6 {
             tap(&mut hz, &format!("Effect: {fx_name}"));
