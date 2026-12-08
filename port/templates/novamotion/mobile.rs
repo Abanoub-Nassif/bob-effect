@@ -5341,6 +5341,40 @@ mod nova_shell {
                     }
                 }
             }
+            // The drawing's word runs white at the left to blue at the right, and the layer is
+            // Screen-blended, so a flat white fill composites to pure white over everything behind it.
+            // The ramp has to come from the fill, and the only gradient a text layer carries is the
+            // Gradient Overlay style. Its colours are the drawing's own, read off the word where the
+            // background behind it is dark: (248,250,255) at the left, (200,218,255) at the middle,
+            // (140,174,255) towards the right. Unlike the shape's gstroke it has no end points to size:
+            // with alignWithLayer it maps to the layer's own bounds.
+            if let Some(lid) = session
+                .active_comp()
+                .and_then(|c| c.layers.iter().find(|l| l.name == "TITLE").map(|l| l.id.0))
+            {
+                if let Err(e) = session.execute("layer.style.gradientOverlay", json!({"layers": [lid]})) {
+                    eprintln!("mockup fixture: layer.style.gradientOverlay failed: {e}");
+                }
+                for (path, v) in [
+                    ("layerStyles/gradientOverlay/angle", json!(0.0)),
+                    (
+                        "layerStyles/gradientOverlay/colors",
+                        json!([
+                            [0.0, [1.0, 1.0, 1.0, 1.0]],
+                            [0.5, [0.78, 0.855, 1.0, 1.0]],
+                            [1.0, [0.55, 0.68, 1.0, 1.0]],
+                        ]),
+                    ),
+                ] {
+                    if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
+                        eprintln!("mockup fixture: {path} failed: {e}");
+                    }
+                }
+                match session.execute("prop.get", json!({"layer": lid, "path": "layerStyles/gradientOverlay/colors"})) {
+                    Ok(v) => eprintln!("mockup fixture: gradientOverlay colours = {v}"),
+                    Err(e) => eprintln!("mockup fixture: gradientOverlay read failed: {e}"),
+                }
+            }
             // The drawing's word reads upright: dump the text layer's tree so the property that
             // flips it can be read instead of guessed.
             if let Some(lid) = session
@@ -5350,7 +5384,7 @@ mod nova_shell {
             {
                 let text = v.to_string();
                 eprintln!("mockup fixture: text tree = {}", &text[..text.len().min(4000)]);
-                for path in ["transform/rotation", "transform/rotationX", "transform/rotationY", "transform/scale", "text/sourceText"] {
+                for path in ["transform/position", "transform/rotation", "transform/rotationX", "transform/rotationY", "transform/scale", "text/sourceText"] {
                     match session.execute("prop.get", json!({"layer": lid, "path": path})) {
                         Ok(v) => eprintln!("mockup fixture: {path} = {}", v),
                         Err(e) => eprintln!("mockup fixture: {path} read failed: {e}"),
