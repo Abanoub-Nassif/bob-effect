@@ -4234,7 +4234,7 @@ mod nova_shell {
             eprintln!("[{tag}] fx-categories: {}", effectcraft_engine::effects::categories().join(" | "));
             let allfx: Vec<String> = effectcraft_engine::effects::all().iter().map(|e| format!("{}::{}", e.category, e.name)).collect();
             eprintln!("[{tag}] fx-catalogue: {}", allfx.join(" ; "));
-            let cmds: Vec<String> = crate::menus::menu_items(&hz).iter().map(|it| format!("{}::{}", it.id, it.label)).collect();
+            let cmds: Vec<String> = crate::menus::menu_items(hz.state()).iter().map(|it| format!("{}::{}", it.id, it.label)).collect();
             eprintln!("[{tag}] commands: {}", cmds.join(" ; "));
         }
         let mut applied = false;
