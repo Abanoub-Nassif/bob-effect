@@ -4911,10 +4911,14 @@ mod nova_shell {
                     .active_comp()
                     .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
                 {
-                    for (i, t) in [times.0, times.1].into_iter().enumerate() {
+                    // prop.set alone only changes the value; the engine keys a property through
+                    // prop.select + anim.addKeyframe ("keys the selected properties at the CTI").
+                    for t in [times.0, times.1] {
                         let _ = session.execute("time.set", json!({"time": t}));
-                        let v = if i == 0 { 0.0 } else { 100.0 };
-                        if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": "transform/opacity", "value": v})) {
+                        if let Err(e) = session.execute("prop.select", json!({"layer": lid, "path": "transform/opacity"})) {
+                            eprintln!("mockup fixture: prop.select on {name} failed: {e}");
+                        }
+                        if let Err(e) = session.execute("anim.addKeyframe", json!({})) {
                             eprintln!("mockup fixture: keyframe on {name} at {t}s failed: {e}");
                         }
                     }
