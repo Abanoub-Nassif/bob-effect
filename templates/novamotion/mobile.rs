@@ -29,6 +29,8 @@ static LOCK_BTN: AtomicU8 = AtomicU8::new(1);
 static TOOL_SHEET: AtomicU8 = AtomicU8::new(0);
 /// 1 = a panel (Effects, Media, More) is open over the preview in landscape or on a tablet.
 static PANEL_OPEN: AtomicU8 = AtomicU8::new(0);
+/// Fullscreen: the preview alone, with its transport, and nothing else on the glass.
+static FOCUS: AtomicU8 = AtomicU8::new(0);
 /// Which way up the screen was last frame: 0 portrait, 1 landscape, 2 not seen yet.
 static LAST_LAND: AtomicU8 = AtomicU8::new(2);
 /// 1 = the home screen lists every recent project (the "See all" link).
@@ -58,6 +60,8 @@ const P_UPDATES: u8 = 7;
 const P_ABOUT: u8 = 8;
 const P_EXPORT: u8 = 9;
 const P_COMMANDS: u8 = 10;
+/// The dock's home: the list of property sections for the selected layer.
+const P_DOCK: u8 = 11;
 
 /// The Text panel's colour swatches: white, black, red, orange, green, blue.
 const TEXT_SWATCHES: [(&str, [u8; 3]); 6] = [
@@ -128,9 +132,18 @@ struct Pal {
     line: Color32,
 }
 
-fn pal(app: &EffectcraftApp) -> Pal {
-    let t = app.tokens;
-    Pal { bg: t.app_bg, bar: t.header_bg, card: t.panel_bg, accent: t.accent, text: t.text, dim: t.text_dim, line: t.separator }
+/// The approved r7 palette: near-black canvas, one blue, thin hairlines. Fixed here so the shell
+/// looks the same whatever theme the engine hands over.
+fn pal(_app: &EffectcraftApp) -> Pal {
+    Pal {
+        bg: Color32::from_rgb(5, 7, 12),
+        bar: Color32::from_rgb(10, 13, 18),
+        card: Color32::from_rgb(18, 22, 29),
+        accent: Color32::from_rgb(61, 123, 255),
+        text: Color32::from_rgb(234, 240, 250),
+        dim: Color32::from_rgb(138, 147, 166),
+        line: Color32::from_rgb(27, 32, 41),
+    }
 }
 
 #[cfg(test)]
@@ -162,7 +175,7 @@ fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32
 enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
     Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
-    Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff,
+    Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff, Diamond, Chevron,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -345,6 +358,12 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
             pt.add(Shape::line(poly(&[(0.85, 0.25), (0.85, 0.85), (0.25, 0.85)]), st));
             pt.line_segment([at(-0.5, -0.5), at(0.5, 0.5)], st);
         }
+        Ic::Diamond => {
+            pt.add(Shape::closed_line(poly(&[(0.0, -0.9), (0.72, 0.0), (0.0, 0.9), (-0.72, 0.0)]), st));
+        }
+        Ic::Chevron => {
+            pt.add(Shape::line(poly(&[(-0.28, -0.5), (0.34, 0.0), (-0.28, 0.5)]), st));
+        }
     }
 }
 
@@ -464,7 +483,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
         // the composition instead of leaving the user with no way out.
         let body = editor_bar(app, ui, full, &p, look);
         export_page(app, ui, body, &p);
-    } else if !at_home && page <= P_MORE {
+    } else if !at_home && (page <= P_MORE || page == P_DOCK) {
         let body = editor_bar(app, ui, full, &p, look);
         editor(app, ui, body, page, &p, look);
     } else {
@@ -495,90 +514,256 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
 
 /// The editor's top bar: back or the mark, the composition, undo/redo, the rotation lock and
 /// Export. Returns the area under it.
-fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: Look) -> Rect {
+/// Rough width of a run of text, for the places a layout needs a measurement before drawing.
+fn text_w(s: &str, size: f32) -> f32 {
+    s.chars().count() as f32 * size * 0.56
+}
+
+/// The composition's own rectangle inside the stage: letterboxed and centred. Panels dock beside
+/// the stage, so this never shrinks to make room for one.
+fn preview_rect(app: &EffectcraftApp, area: Rect) -> Rect {
+    let (w, h) = app
+        .session
+        .active_comp()
+        .map(|c| (c.width as f32, c.height as f32))
+        .filter(|(w, h)| *w > 1.0 && *h > 1.0)
+        .unwrap_or((16.0, 9.0));
+    let scale = (area.width() / w).min(area.height() / h).max(0.01);
+    Rect::from_center_size(area.center(), vec2((w * scale).max(32.0), (h * scale).max(18.0)))
+}
+
+/// The preview's transport: play, the time in seconds, and fullscreen alone at the right edge.
+fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let ctx = ui.ctx().clone();
-    let phone = look == Look::Phone;
-    let h = if phone { 56.0 } else { 62.0 };
-    let bar = Rect::from_min_size(full.min, vec2(full.width(), h));
-    ui.painter().rect_filled(bar, 0.0, p.bar);
-    ui.painter().line_segment([pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)], egui::Stroke::new(1.0, p.line));
-    let btn = 48.0;
-    let mut right = bar.max.x - 6.0;
-
-    // Export: the one filled button in the bar.
-    let ew = 92.0_f32.min((bar.width() * 0.24).max(64.0));
-    let er = Rect::from_min_size(pos2(right - ew, bar.min.y + (h - 44.0) * 0.5), vec2(ew, 44.0));
-    let eresp = ui.interact(er, egui::Id::new(("nova", "export")), Sense::click());
-    eresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Export")));
-    ui.painter().rect_filled(er, 22.0, if eresp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.8) } else { p.accent });
-    draw_icon(ui, Ic::Export, pos2(er.min.x + 24.0, er.center().y), 18.0, Color32::WHITE);
-    ui.painter().text(pos2(er.min.x + 38.0, er.center().y), Align2::LEFT_CENTER, "Export", font(13.5), Color32::WHITE);
-    if eresp.clicked() {
-        PAGE.store(P_EXPORT, Ordering::Relaxed);
-    }
-    right -= ew + 4.0;
-
-    for (id, label, ic, cmd) in [("redo", "Redo", Ic::Redo, "edit.redo"), ("undo", "Undo", Ic::Undo, "edit.undo")] {
-        let r = Rect::from_min_size(pos2(right - btn, bar.min.y + 4.0), vec2(btn, h - 8.0));
-        if icon_btn(ui, id, r, label, ic, false, p) {
-            run(app, &ctx, cmd);
+    let playing = app.playback.playing;
+    let now_s = app.session.time().seconds();
+    let dur_s = app.session.active_comp().map(|c| c.duration.seconds()).unwrap_or(0.0);
+    let d = (r.height() - 6.0).clamp(34.0, 56.0);
+    let play = Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d));
+    let label = if playing { "Pause" } else { "Play" };
+    let resp = ui.interact(play, egui::Id::new(("nova", "play")), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    ui.painter()
+        .circle_filled(play.center(), d * 0.5, if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent });
+    if playing {
+        for dx in [-5.0_f32, 5.0] {
+            ui.painter().rect_filled(Rect::from_center_size(play.center() + vec2(dx, 0.0), vec2(4.0, 16.0)), 1.5, Color32::WHITE);
         }
-        right -= btn;
+    } else {
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![play.center() + vec2(-5.0, -10.0), play.center() + vec2(-5.0, 10.0), play.center() + vec2(10.0, 0.0)],
+            Color32::WHITE,
+            egui::Stroke::NONE,
+        ));
     }
-    if LOCK_BTN.load(Ordering::Relaxed) == 1 && bar.width() >= 300.0 {
-        let locked = ORIENT.load(Ordering::Relaxed) != 0;
-        let r = Rect::from_min_size(pos2(right - btn, bar.min.y + 4.0), vec2(btn, h - 8.0));
-        let label = if locked { "Unlock rotation" } else { "Lock rotation" };
-        if icon_btn(ui, "lock", r, label, Ic::Lock, locked, p) {
-            if locked {
-                set_orientation_choice(0);
-            } else {
-                set_orientation_choice(if full.width() > full.height() { 1 } else { 2 });
+    if resp.clicked() {
+        run(app, &ctx, "playback.toggle");
+    }
+    // Seconds only: this app carries no frame counter anywhere.
+    let cur = clock(now_s);
+    let total = format!("/ {}", clock(dur_s));
+    let tx = play.max.x + 14.0;
+    ui.painter().text(pos2(tx, r.center().y), Align2::LEFT_CENTER, &cur, font(18.0), p.text);
+    ui.painter().text(pos2(tx + text_w(&cur, 18.0) + 6.0, r.center().y), Align2::LEFT_CENTER, &total, font(18.0), p.dim);
+    let fs = Rect::from_center_size(pos2(r.max.x - 24.0, r.center().y), vec2(48.0, 48.0));
+    if icon_btn(ui, "fullscreen", fs, "Fullscreen", Ic::Expand, FOCUS.load(Ordering::Relaxed) == 1, p) {
+        let on = FOCUS.load(Ordering::Relaxed) == 1;
+        FOCUS.store(if on { 0 } else { 1 }, Ordering::Relaxed);
+    }
+}
+
+/// The editor's left rail: the tools, and the way into the tool sheet.
+fn rail_col(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    use crate::state::Tool;
+    ui.painter().rect_filled(r, 0.0, p.bg);
+    ui.painter().line_segment([pos2(r.max.x, r.min.y), r.max], egui::Stroke::new(1.0, p.line));
+    let items: [(&str, Tool, Ic); 4] = [
+        ("Select", Tool::Selection, Ic::Cursor),
+        ("Hand", Tool::Hand, Ic::Hand),
+        ("Zoom", Tool::Zoom, Ic::Zoom),
+        ("Orbit", Tool::Orbit, Ic::Orbit),
+    ];
+    let n = (items.len() + 1) as f32;
+    let step = ((r.height() - 16.0) / n).clamp(34.0, 56.0);
+    let side = (step - 6.0).min(46.0);
+    let mut y = r.min.y + 8.0 + step * 0.5;
+    for (label, t, ic) in items {
+        let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
+        let on = app.ui.tool == t;
+        if icon_btn(ui, &format!("rail{label}"), rr, &format!("Tool: {label}"), ic, on, p) {
+            set_tool(app, t);
+        }
+        y += step;
+    }
+    let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
+    if icon_btn(ui, "railmore", rr, "More tools", Ic::More, false, p) {
+        TOOL_SHEET.store(1, Ordering::Relaxed);
+    }
+}
+
+fn section_title(page: u8) -> &'static str {
+    match page {
+        P_LAYERS | P_PREVIEW => "Layers",
+        P_EDIT => "Transform",
+        P_EFFECTS => "Effects",
+        P_MEDIA => "Media",
+        P_MORE => "More",
+        P_DOCK => "Sections",
+        _ => "Panel",
+    }
+}
+
+/// The dock's home: the selected layer, then the sections of its properties.
+fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let picked = app.session.state.selected_layers.first().copied();
+    let mut name = "Nothing selected".to_string();
+    let mut meta = String::new();
+    if let Some(ly) = picked.and_then(|l| app.session.active_comp().and_then(|c| c.layer(l))) {
+        name = ly.name.clone();
+        let d = (ly.out_point.seconds() - ly.in_point.seconds()).max(0.0);
+        meta = format!("{} · {:.1} s · selected", layer_look(ly).1, d);
+    }
+    ui.painter().text(pos2(r.min.x + 18.0, r.min.y + 20.0), Align2::LEFT_TOP, fit_text(&name, r.width() - 36.0, 16.0), font(16.0), p.text);
+    ui.painter().text(pos2(r.min.x + 18.0, r.min.y + 44.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 36.0, 12.0), font(12.0), p.dim);
+    let rows: [(&str, Ic, u8, u8); 5] = [
+        ("Transform", Ic::Adjust, P_EDIT, 0),
+        ("Text", Ic::Text, P_EDIT, 2),
+        ("Effects", Ic::Effects, P_EFFECTS, 255),
+        ("Media", Ic::Media, P_MEDIA, 255),
+        ("More", Ic::More, P_MORE, 255),
+    ];
+    let mut y = r.min.y + 72.0;
+    for (label, ic, pg, tab) in rows {
+        if y + 46.0 > r.max.y {
+            break;
+        }
+        let rr = Rect::from_min_size(pos2(r.min.x + 10.0, y), vec2(r.width() - 20.0, 46.0));
+        let on = PAGE.load(Ordering::Relaxed) == pg && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
+        let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        let fill = if on {
+            p.accent.gamma_multiply(0.18)
+        } else if resp.hovered() || resp.is_pointer_button_down_on() {
+            p.card
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rr, 12.0, fill);
+        draw_icon(ui, ic, pos2(rr.min.x + 22.0, rr.center().y), 17.0, if on { p.accent } else { p.text });
+        ui.painter().text(pos2(rr.min.x + 46.0, rr.center().y), Align2::LEFT_CENTER, label, font(14.0), p.text);
+        draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 18.0, rr.center().y), 14.0, p.dim);
+        if resp.clicked() {
+            PAGE.store(pg, Ordering::Relaxed);
+            PANEL_OPEN.store(1, Ordering::Relaxed);
+            if tab != 255 {
+                EDIT_TAB.store(tab, Ordering::Relaxed);
             }
         }
-        right -= btn;
+        y += 50.0;
     }
-    if look == Look::Tablet {
-        // The panels that have no column of their own on a tablet open over the preview.
-        for (label, pg, ic) in [("More", P_MORE, Ic::More), ("Media", P_MEDIA, Ic::Media), ("Effects", P_EFFECTS, Ic::Effects)] {
-            let r = Rect::from_min_size(pos2(right - 44.0, bar.min.y + 6.0), vec2(44.0, h - 12.0));
-            let on = PAGE.load(Ordering::Relaxed) == pg && PANEL_OPEN.load(Ordering::Relaxed) == 1;
-            if icon_btn(ui, &format!("bar{label}"), r, label, ic, on, p) {
+}
+
+/// The right dock. Collapsed it is a strip of section icons; open it shows the section list, and a
+/// section opens in place with a way back. It docks beside the stage, never over it.
+fn dock_col(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
+    ui.painter().rect_filled(r, 0.0, p.bar);
+    ui.painter().line_segment([r.min, pos2(r.min.x, r.max.y)], egui::Stroke::new(1.0, p.line));
+    if PANEL_OPEN.load(Ordering::Relaxed) == 0 {
+        let items: [(&str, Ic, u8); 4] = [
+            ("Layers", Ic::Layers, P_DOCK),
+            ("Effects", Ic::Effects, P_EFFECTS),
+            ("Media", Ic::Media, P_MEDIA),
+            ("More", Ic::More, P_MORE),
+        ];
+        let n = items.len() as f32;
+        let step = ((r.height() - 16.0) / n).clamp(34.0, 56.0);
+        let side = (step - 6.0).min(46.0);
+        let mut y = r.min.y + 8.0 + step * 0.5;
+        for (label, ic, pg) in items {
+            let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
+            if icon_btn(ui, &format!("dockc{label}"), rr, label, ic, page == pg, p) {
                 PAGE.store(pg, Ordering::Relaxed);
                 PANEL_OPEN.store(1, Ordering::Relaxed);
             }
-            right -= 44.0;
+            y += step;
         }
+        return;
     }
+    if page == P_DOCK {
+        dock_list(app, ui, r, p);
+        return;
+    }
+    let head = Rect::from_min_size(r.min, vec2(r.width(), 52.0));
+    let back = Rect::from_center_size(pos2(head.min.x + 28.0, head.center().y), vec2(44.0, 44.0));
+    if icon_btn(ui, "dockback", back, "Sections", Ic::Back, false, p) {
+        PAGE.store(P_DOCK, Ordering::Relaxed);
+    }
+    ui.painter().text(pos2(head.min.x + 58.0, head.center().y), Align2::LEFT_CENTER, section_title(page), font(16.0), p.text);
+    ui.painter().line_segment([pos2(head.min.x + 12.0, head.max.y), pos2(head.max.x - 12.0, head.max.y)], egui::Stroke::new(1.0, p.line));
+    let body = Rect::from_min_max(pos2(r.min.x + 10.0, head.max.y + 8.0), pos2(r.max.x - 10.0, r.max.y - 8.0));
+    page_body(app, ui, body, page, p);
+}
 
-    let comp = app.session.active_comp();
-    // A comp's name lives on the project item, not on the comp.
-    let name = app.session.active_comp_id().and_then(|id| app.session.project.item(id).map(|i| i.name.clone())).unwrap_or_else(|| "Untitled".to_string());
-    let meta = comp.map(|c| format!("{} × {} · {:.1} s", c.width, c.height, c.duration.seconds())).unwrap_or_default();
-    // Both forms are made here, while the session is only read: the bar later needs it mutably.
-    let meta_short = comp.map(|c| format!("{} × {}", c.width, c.height)).unwrap_or_default();
-    let mut left = bar.min.x + 4.0;
-    if look == Look::Tablet {
-        logo_mark(ui, pos2(left + 17.0, bar.center().y), 30.0, p);
-        left += 42.0;
-        ui.painter().text(pos2(left, bar.center().y), Align2::LEFT_CENTER, APP_NAME, font(17.0), p.text);
-        left += 104.0;
-        let cw = (bar.width() * 0.22).clamp(150.0, 280.0).min((right - left - 12.0).max(80.0));
-        let cr = Rect::from_min_size(pos2(left, bar.min.y + 13.0), vec2(cw, h - 26.0));
-        ui.painter().rect_filled(cr, 14.0, p.card);
-        draw_icon(ui, Ic::Comp, pos2(cr.min.x + 18.0, cr.center().y), 15.0, p.dim);
-        ui.painter().text(pos2(cr.min.x + 32.0, cr.center().y), Align2::LEFT_CENTER, fit_text(&format!("{name} · {meta}"), cw - 42.0, 12.0), font(12.0), p.text);
-    } else {
-        let br = Rect::from_min_size(pos2(left, bar.min.y + 4.0), vec2(44.0, h - 8.0));
-        if icon_btn(ui, "back", br, "< Back", Ic::Back, false, p) {
-            back_home(app);
+fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: Look) -> Rect {
+    let ctx = ui.ctx().clone();
+    let phone = look == Look::Phone;
+    let h = if phone { 64.0 } else { 72.0 };
+    let bar = Rect::from_min_size(full.min, vec2(full.width(), h));
+    ui.painter().rect_filled(bar, 0.0, p.bar);
+    ui.painter().line_segment([pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)], egui::Stroke::new(1.0, p.line));
+    let cy = bar.center().y;
+    let mut right = bar.max.x - 12.0;
+
+    // Export is the one filled control in the bar.
+    let ew = if phone { 96.0 } else { 118.0 };
+    let er = Rect::from_min_size(pos2(right - ew, cy - 22.0), vec2(ew, 44.0));
+    let eresp = ui.interact(er, egui::Id::new(("nova", "export")), Sense::click());
+    eresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Export")));
+    ui.painter()
+        .rect_filled(er, 12.0, if eresp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent });
+    draw_icon(ui, Ic::Export, pos2(er.min.x + 22.0, cy), 17.0, Color32::WHITE);
+    ui.painter().text(pos2(er.min.x + 38.0, cy), Align2::LEFT_CENTER, "Export", font(14.0), Color32::WHITE);
+    if eresp.clicked() {
+        PAGE.store(P_EXPORT, Ordering::Relaxed);
+    }
+    right -= ew + 8.0;
+
+    for (id, label, ic, cmd) in [("redo", "Redo", Ic::Redo, "edit.redo"), ("undo", "Undo", Ic::Undo, "edit.undo")] {
+        let r = Rect::from_center_size(pos2(right - 22.0, cy), vec2(44.0, 44.0));
+        if icon_btn(ui, id, r, label, ic, false, p) {
+            run(app, &ctx, cmd);
         }
-        left += 48.0;
-        let room = (right - left - 10.0).max(60.0);
-        // Under a narrow bar the meta drops the length before it clips the size.
-        let meta = if room < 150.0 { meta_short } else { meta };
-        ui.painter().text(pos2(left, bar.center().y - 9.0), Align2::LEFT_CENTER, fit_text(&name, room, 17.0), font(17.0), p.text);
-        ui.painter().text(pos2(left, bar.center().y + 10.0), Align2::LEFT_CENTER, fit_text(&meta, room, 11.0), font(11.0), p.dim);
+        right -= 48.0;
+    }
+    let gear = Rect::from_center_size(pos2(right - 22.0, cy), vec2(44.0, 44.0));
+    if icon_btn(ui, "bar-settings", gear, "Settings", Ic::Settings, false, p) {
+        PAGE.store(P_SETTINGS, Ordering::Relaxed);
+    }
+    right -= 48.0;
+
+    // Back, then the composition's name with its size and length on the same line.
+    let br = Rect::from_center_size(pos2(bar.min.x + 28.0, cy), vec2(44.0, 44.0));
+    if icon_btn(ui, "back", br, "< Back", Ic::Back, false, p) {
+        back_home(app);
+    }
+    let left = br.max.x + 4.0;
+    let name = app
+        .session
+        .active_comp_id()
+        .and_then(|id| app.session.project.item(id).map(|i| i.name.clone()))
+        .unwrap_or_else(|| "Untitled".to_string());
+    let meta = app
+        .session
+        .active_comp()
+        .map(|c| format!("{}×{} · {:.1} s", c.width, c.height, c.duration.seconds()))
+        .unwrap_or_default();
+    let room = (right - left - 10.0).max(40.0);
+    let shown = fit_text(&name, (room * 0.62).max(50.0), 20.0);
+    ui.painter().text(pos2(left, cy), Align2::LEFT_CENTER, &shown, font(20.0), p.text);
+    let mx = left + text_w(&shown, 20.0) + 14.0;
+    let mroom = (right - mx - 10.0).max(0.0);
+    if mroom > 70.0 {
+        ui.painter().text(pos2(mx, cy), Align2::LEFT_CENTER, fit_text(&meta, mroom, 13.0), font(13.0), p.dim);
     }
     Rect::from_min_max(pos2(full.min.x, bar.max.y), full.max)
 }
@@ -610,18 +795,6 @@ fn set_tool(app: &mut EffectcraftApp, t: crate::state::Tool) {
     }
 }
 
-/// A chip with an icon and a label (the landscape bottom bar).
-fn chip(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, on: bool, p: &Pal, shown: &str) -> bool {
-    let resp = ui.interact(r, egui::Id::new(("nova-chip", id)), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-    let fill = if on { p.accent.gamma_multiply(0.28) } else if resp.is_pointer_button_down_on() { p.line } else { p.card };
-    ui.painter().rect_filled(r, 14.0, fill);
-    let col = if on { p.accent } else { p.text };
-    draw_icon(ui, ic, pos2(r.min.x + 20.0, r.center().y), 17.0, col);
-    ui.painter().text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, shown, font(12.5), col);
-    resp.clicked()
-}
-
 /// Remember which way up the screen is, so a turn can keep the user's place (or not, if the
 /// setting is off).
 fn note_turn(body: Rect) {
@@ -639,6 +812,15 @@ static SAVED_SEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 static SAVED_T: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn editor(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal, look: Look) {
+    // Fullscreen: the preview alone with its transport, and nothing else on the glass.
+    if FOCUS.load(Ordering::Relaxed) == 1 {
+        let play_h = 62.0;
+        let area = Rect::from_min_max(body.min, pos2(body.max.x, (body.max.y - play_h).max(body.min.y + 60.0)));
+        let viewer = panels::viewers::active_panel(app);
+        panel(app, ui, viewer, preview_rect(app, area.shrink(10.0)));
+        play_row(app, ui, Rect::from_min_max(pos2(body.min.x, body.max.y - play_h), body.max), p);
+        return;
+    }
     note_turn(body);
     if KEEP_PLACE.load(Ordering::Relaxed) == 1 {
         let saved = SAVED_SEL.load(Ordering::Relaxed);
@@ -713,30 +895,57 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
 
 /// Landscape phone: the tool rail beside the preview, the timeline under it, a bottom bar with
 /// one chip per panel and the tools.
+/// Landscape: the rail, the stage with its transport, the dock beside it, and the layers and
+/// timeline under them. A vertical composition turns the same pieces around: the stage keeps the
+/// full height on the right and the timeline gets the room on the left.
 fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal) {
-    let nav_h = 64.0;
-    let bar = Rect::from_min_max(pos2(body.min.x, body.max.y - nav_h), body.max);
-    let area = Rect::from_min_max(body.min, pos2(body.max.x, body.max.y - nav_h));
-    let h = area.height();
-    // Same budget as portrait: a short window (keyboard, split screen) takes from the timeline
-    // before it takes the preview, and the two never overlap.
-    let tl_h = if h >= 320.0 { (h * 0.38).round().clamp(140.0, 300.0) } else { (h * 0.45).clamp(80.0, 140.0) };
-    let top = Rect::from_min_size(area.min, vec2(area.width(), (h - tl_h).max(80.0)));
-    let tl = Rect::from_min_max(pos2(area.min.x, top.max.y), area.max);
-    let rail = Rect::from_min_size(top.min + vec2(6.0, 6.0), vec2(56.0, (top.height() - 12.0).max(48.0)));
-    let preview = Rect::from_min_max(pos2(rail.max.x + 8.0, top.min.y + 6.0), pos2(top.max.x - 6.0, top.max.y - 6.0));
-    let viewer = panels::viewers::active_panel(app);
-    panel(app, ui, viewer, preview);
-    tool_rail(app, ui, rail, p);
-    timeline_block(app, ui, tl, p, false);
-    if PANEL_OPEN.load(Ordering::Relaxed) == 1 && page >= P_LAYERS {
-        // The panel opens over the preview, not over the timeline: an effect can be adjusted
-        // while the playhead keeps scrubbing.
-        // Beside the rail, not over it: with a panel open the tools still have to be reachable.
-        let sheet = Rect::from_min_max(pos2(rail.max.x + 8.0, area.min.y), pos2(area.max.x, top.max.y - 4.0));
-        panel_sheet(app, ui, sheet, page, p);
+    let vertical = app.session.active_comp().map(|c| c.height > c.width).unwrap_or(false);
+    if vertical {
+        vertical_shell(app, ui, body, page, p);
+        return;
     }
-    bottom_bar(app, ui, bar, page, p);
+    let rail_w = 64.0;
+    let dock_w = if PANEL_OPEN.load(Ordering::Relaxed) == 1 { (body.width() * 0.24).clamp(240.0, 320.0) } else { 64.0 };
+    let band_h = (body.height() * 0.40).clamp(140.0, 300.0);
+    let top = Rect::from_min_max(body.min, pos2(body.max.x, body.max.y - band_h));
+    rail_col(app, ui, Rect::from_min_size(top.min, vec2(rail_w, top.height())), p);
+    dock_col(app, ui, Rect::from_min_max(pos2(top.max.x - dock_w, top.min.y), top.max), page, p);
+    let stage = Rect::from_min_max(pos2(top.min.x + rail_w, top.min.y), pos2(top.max.x - dock_w, top.max.y));
+    let play_h = 62.0;
+    let area = Rect::from_min_max(pos2(stage.min.x + 8.0, stage.min.y + 6.0), pos2(stage.max.x - 8.0, (stage.max.y - play_h - 6.0).max(stage.min.y + 60.0)));
+    let viewer = panels::viewers::active_panel(app);
+    panel(app, ui, viewer, preview_rect(app, area));
+    play_row(app, ui, Rect::from_min_max(pos2(stage.min.x + 8.0, stage.max.y - play_h), pos2(stage.max.x - 8.0, stage.max.y)), p);
+    let band = Rect::from_min_max(pos2(body.min.x, top.max.y), body.max);
+    let lc_w = (body.width() * 0.15).clamp(150.0, 230.0);
+    layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + lc_w, band.max.y)), p);
+    timeline_block(app, ui, Rect::from_min_max(pos2(band.min.x + lc_w, band.min.y), band.max), p, false);
+}
+
+/// A vertical (9:16) composition in a landscape window: layers and timeline on the left, the dock
+/// in the middle when it is open, and the preview holding the full height on the right.
+fn vertical_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal) {
+    let rail_w = 64.0;
+    let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
+    let dock_w = if open { (body.width() * 0.22).clamp(220.0, 300.0) } else { 0.0 };
+    let stage_w = (body.width() * 0.34).clamp(180.0, 460.0).min((body.width() - rail_w - dock_w - 200.0).max(150.0));
+    let rail = Rect::from_min_size(body.min, vec2(rail_w, body.height()));
+    let stage = Rect::from_min_max(pos2(body.max.x - stage_w, body.min.y), body.max);
+    let dock = Rect::from_min_max(pos2(stage.min.x - dock_w, body.min.y), pos2(stage.min.x, body.max.y));
+    let left_end = if open { dock.min.x } else { stage.min.x };
+    let left = Rect::from_min_max(pos2(rail.max.x, body.min.y), pos2(left_end, body.max.y));
+    rail_col(app, ui, rail, p);
+    if open {
+        dock_col(app, ui, dock, page, p);
+    }
+    let play_h = 62.0;
+    let area = Rect::from_min_max(pos2(stage.min.x + 6.0, stage.min.y + 6.0), pos2(stage.max.x - 6.0, (stage.max.y - play_h - 6.0).max(stage.min.y + 60.0)));
+    let viewer = panels::viewers::active_panel(app);
+    panel(app, ui, viewer, preview_rect(app, area));
+    play_row(app, ui, Rect::from_min_max(pos2(stage.min.x + 6.0, stage.max.y - play_h), pos2(stage.max.x - 6.0, stage.max.y)), p);
+    let lc_w = (left.width() * 0.30).clamp(140.0, 220.0);
+    layers_column(app, ui, Rect::from_min_max(left.min, pos2(left.min.x + lc_w, left.max.y)), p);
+    timeline_block(app, ui, Rect::from_min_max(pos2(left.min.x + lc_w, left.min.y), left.max), p, false);
 }
 
 /// Tablet: layers, preview, inspector, and a tall timeline with the keyframe lane.
@@ -908,42 +1117,6 @@ fn tool_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
-/// The vertical tool rail beside the preview in landscape.
-fn tool_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
-    use crate::state::Tool;
-    ui.painter().rect_filled(r, 18.0, p.card);
-    let items: [(&str, Option<Tool>, Ic); 5] = [
-        ("Select", Some(Tool::Selection), Ic::Cursor),
-        ("Hand", Some(Tool::Hand), Ic::Hand),
-        ("Zoom", Some(Tool::Zoom), Ic::Zoom),
-        ("Orbit", Some(Tool::Orbit), Ic::Orbit),
-        ("More tools", None, Ic::More),
-    ];
-    // A short rail (landscape with the panel open) squeezes the steps rather than dropping the
-    // last entries: More tools has to stay reachable or Pen, Type and Shape are gone.
-    let step = 52.0_f32.min((r.height() - 4.0) / items.len() as f32).max(22.0);
-    let btn = step.min(48.0);
-    for (i, (label, tool, ic)) in items.iter().enumerate() {
-        let rr = Rect::from_center_size(pos2(r.center().x, r.min.y + 2.0 + step * (i as f32 + 0.5)), vec2(48.0, btn));
-        if rr.max.y > r.max.y + 2.0 {
-            break;
-        }
-        match tool {
-            Some(t) => {
-                let on = app.ui.tool == *t;
-                if icon_btn(ui, &format!("rail{label}"), rr, &format!("Tool: {label}"), *ic, on, p) {
-                    set_tool(app, *t);
-                }
-            }
-            None => {
-                if icon_btn(ui, "railmore", rr, label, *ic, false, p) {
-                    TOOL_SHEET.store(1, Ordering::Relaxed);
-                }
-            }
-        }
-    }
-}
-
 /// Every tool and its variants, in a sheet from the foot of the screen.
 fn tools_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal) {
     let h = 340.0_f32.min(full.height() - 80.0);
@@ -960,93 +1133,18 @@ fn tools_sheet(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal) {
     }
 }
 
-/// The bottom bar of a landscape phone: one chip per panel, the tools and the +.
-fn bottom_bar(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
-    use crate::state::Tool;
-    ui.painter().rect_filled(r, 0.0, p.bar);
-    ui.painter().line_segment([r.min, pos2(r.max.x, r.min.y)], egui::Stroke::new(1.0, p.line));
-    let plus = Rect::from_min_size(pos2(r.max.x - 56.0, r.center().y - 24.0), vec2(48.0, 48.0));
-    if icon_btn(ui, "add", plus, "+", Ic::Plus, true, p) {
-        SHEET.store(1, Ordering::Relaxed);
-    }
-    let mut rx = plus.min.x - 8.0;
-    for (label, t, ic) in [("Select", Tool::Selection, Ic::Cursor), ("Hand", Tool::Hand, Ic::Hand), ("Zoom", Tool::Zoom, Ic::Zoom)].iter().rev() {
-        rx -= 48.0;
-        let on = app.ui.tool == *t;
-        if icon_btn(ui, &format!("bt{label}"), Rect::from_min_size(pos2(rx, r.center().y - 24.0), vec2(48.0, 48.0)), &format!("Tool: {label}"), *ic, on, p) {
-            set_tool(app, *t);
-        }
-    }
-    let mut cx = r.min.x + 8.0;
-    let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    for (label, pg, ic, extra) in [
-        ("Layers", P_LAYERS, Ic::Layers, format!(" {n}")),
-        ("Properties", P_EDIT, Ic::Edit, String::new()),
-        ("Effects", P_EFFECTS, Ic::Effects, String::new()),
-        ("Media", P_MEDIA, Ic::Media, String::new()),
-        ("More", P_MORE, Ic::More, String::new()),
-    ] {
-        let full = 46.0 + label.chars().count() as f32 * 7.6 + extra.chars().count() as f32 * 7.0;
-        let left = rx - 12.0 - cx;
-        // Never drop a panel: when the labels stop fitting, the chips go icon-only, so Media,
-        // More, Settings and All commands stay reachable on a narrow landscape screen.
-        let (w, shown) = if full <= left {
-            (full, format!("{label}{extra}"))
-        } else if left >= 48.0 {
-            (48.0, String::new())
-        } else {
-            break;
-        };
-        let on = page == pg && PANEL_OPEN.load(Ordering::Relaxed) == 1;
-        let rr = Rect::from_min_size(pos2(cx, r.center().y - 24.0), vec2(w, 48.0));
-        if chip(ui, label, rr, label, ic, on, p, &shown) {
-            if on {
-                PANEL_OPEN.store(0, Ordering::Relaxed);
-            } else {
-                PAGE.store(pg, Ordering::Relaxed);
-                PANEL_OPEN.store(1, Ordering::Relaxed);
-            }
-        }
-        cx += w + 8.0;
-    }
-}
-
 /// The tablet's left column: the layer list, and the quick adds under it.
 fn layers_column(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
-    let ctx = ui.ctx().clone();
     ui.painter().rect_filled(r, 0.0, p.bar);
     ui.painter().line_segment([pos2(r.max.x, r.min.y), r.max], egui::Stroke::new(1.0, p.line));
+    let head = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    ui.painter().text(pos2(r.min.x + 16.0, r.min.y + 22.0), Align2::LEFT_CENTER, format!("LAYERS {n}"), font(11.0), p.dim);
-    let add = Rect::from_min_size(pos2(r.max.x - 92.0, r.min.y + 2.0), vec2(80.0, 48.0));
-    if pill(ui, "col-add", add, "+ Add", p) {
+    ui.painter().text(pos2(head.min.x + 16.0, head.center().y), Align2::LEFT_CENTER, format!("LAYERS {n}"), font(11.0), p.dim);
+    let add = Rect::from_center_size(pos2(head.max.x - 26.0, head.center().y), vec2(36.0, 36.0));
+    if icon_btn(ui, "col-add", add, "+", Ic::Plus, true, p) {
         SHEET.store(1, Ordering::Relaxed);
     }
-    let grid_h = 118.0;
-    let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 44.0), pos2(r.max.x, (r.max.y - grid_h).max(r.min.y + 80.0)));
-    layer_cards(app, ui, list, p);
-    let gw = (r.width() - 32.0) / 2.0;
-    let adds: [(&str, &str, Ic, &str); 4] = [
-        ("Add 3D object", "qa-3d", Ic::Cube, ""),
-        ("Add text", "layer.newText", Ic::Text, "layer.newText"),
-        ("Add shape", "layer.newShape", Ic::Shape, "layer.newShape"),
-        ("Add camera", "layer.newCamera", Ic::Camera, "layer.newCamera"),
-    ];
-    for (i, (label, id, ic, cmd)) in adds.iter().enumerate() {
-        let rr = Rect::from_min_size(
-            pos2(r.min.x + 16.0 + (i % 2) as f32 * (gw + 8.0), r.max.y - grid_h + 10.0 + (i / 2) as f32 * 54.0),
-            vec2(gw, 46.0),
-        );
-        if card_row(ui, id, rr, label, label, "", *ic, false, p) {
-            if cmd.is_empty() {
-                if let Err(e) = panels::primitive_dialog::open(app) {
-                    app.ui.status = e;
-                }
-            } else {
-                run(app, &ctx, cmd);
-            }
-        }
-    }
+    layer_cards(app, ui, Rect::from_min_max(pos2(r.min.x, head.max.y), r.max), p);
 }
 
 /// A number the way the drawing has it: a small card with the name and the value, changed by
@@ -1156,29 +1254,8 @@ fn timeline_block(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, keyfr
 /// Play, the time, the layer actions, and the zoom chip.
 fn tl_header(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let ctx = ui.ctx().clone();
-    let playing = app.playback.playing;
-    let (now_s, dur_s) = (app.session.time().seconds(), app.session.active_comp().map(|c| c.duration.seconds()).unwrap_or(0.0));
-    let play = Rect::from_min_size(pos2(r.min.x + 6.0, r.center().y - 24.0), vec2(48.0, 48.0));
-    let label = if playing { "Pause" } else { "Play" };
-    let resp = ui.interact(play, egui::Id::new(("nova", "play")), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-    ui.painter().circle_filled(play.center(), 20.0, if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.8) } else { p.accent });
-    if playing {
-        ui.painter().rect_filled(Rect::from_center_size(play.center() + vec2(-5.0, 0.0), vec2(4.0, 15.0)), 1.5, Color32::WHITE);
-        ui.painter().rect_filled(Rect::from_center_size(play.center() + vec2(5.0, 0.0), vec2(4.0, 15.0)), 1.5, Color32::WHITE);
-    } else {
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![play.center() + vec2(-4.5, -9.0), play.center() + vec2(-4.5, 9.0), play.center() + vec2(9.0, 0.0)],
-            Color32::WHITE,
-            egui::Stroke::NONE,
-        ));
-    }
-    if resp.clicked() {
-        run(app, &ctx, "playback.toggle");
-    }
-    let wide = r.width() > 360.0;
-    let time = if wide { format!("{} / {}", clock(now_s), clock(dur_s)) } else { clock(now_s) };
-    ui.painter().text(pos2(play.max.x + 10.0, r.center().y), Align2::LEFT_CENTER, time, font(12.5), p.dim);
+    // Play, the time and fullscreen live under the preview; this header carries the
+    // layer actions and the zoom.
 
     let mut rx = r.max.x - 4.0;
     if FULL_TL.load(Ordering::Relaxed) == 1 {
@@ -1202,7 +1279,7 @@ fn tl_header(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     let z = TL_ZOOM.load(Ordering::Relaxed);
     let zw = 74.0;
-    if rx - 8.0 - zw > play.max.x + 100.0 {
+    if rx - 8.0 - zw > r.min.x + 130.0 {
         let zr = Rect::from_min_size(pos2(rx - 8.0 - zw, r.center().y - 24.0), vec2(zw, 48.0));
         let zl = if z > 100 { format!("{z}%") } else { "PINCH".to_string() };
         if pill(ui, "tl-zoom", zr, &zl, p) {
@@ -3550,8 +3627,15 @@ mod nova_shell {
         } else {
             &[("Layers", P_LAYERS), ("Properties", P_EDIT), ("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)]
         };
+        // Only a portrait phone has the chip row along the bottom. The other layouts open a
+        // panel from the rail, the dock or the top bar, so the test opens it the same way.
+        let chips = layout != 2 && w < h;
         for (label, page) in pages.iter().copied() {
-            click(&mut hz, label);
+            if chips {
+                click(&mut hz, label);
+            } else {
+                show_page(&mut hz, page);
+            }
             assert_eq!(current_page(), page, "{label} tab did not open its panel");
             shot(&mut hz, &format!("{tag}-{}", label.to_lowercase()));
         }
@@ -3574,7 +3658,11 @@ mod nova_shell {
         click(&mut hz, &first);
         assert!(!hz.state().session.state.selected_layers.is_empty(), "layer card did not select");
         shot(&mut hz, &format!("{tag}-layers-selected"));
-        click(&mut hz, "Effects");
+        if chips {
+            click(&mut hz, "Effects");
+        } else {
+            show_page(&mut hz, P_EFFECTS);
+        }
         shot(&mut hz, &format!("{tag}-fx-cats"));
         click(&mut hz, "Category: Blur & Sharpen");
         shot(&mut hz, &format!("{tag}-fx-list"));
@@ -3596,7 +3684,11 @@ mod nova_shell {
         }
         assert!(applied, "{tag}: effect {fx_name} was not applied to the layer; status {:?}", hz.state().ui.status);
         click(&mut hz, "Back to categories");
-        click(&mut hz, "Media");
+        if chips {
+            click(&mut hz, "Media");
+        } else {
+            show_page(&mut hz, P_MEDIA);
+        }
         shot(&mut hz, &format!("{tag}-media"));
         assert!(has(&hz, "Import media"), "import card missing");
         // The Properties panel is a tab on a phone and the inspector column on a tablet, so
@@ -3611,7 +3703,11 @@ mod nova_shell {
             assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text tab did not open");
             shot(&mut hz, &format!("{tag}-edit-text"));
         }
-        click(&mut hz, "More");
+        if chips {
+            click(&mut hz, "More");
+        } else {
+            show_page(&mut hz, P_MORE);
+        }
         click(&mut hz, "Full");
         assert_eq!(FULL_TL.load(Ordering::Relaxed), 1, "Full timeline did not open");
         shot(&mut hz, &format!("{tag}-timeline-full"));
