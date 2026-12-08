@@ -970,6 +970,20 @@ fn editor(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal, 
     }
 }
 
+/// A list that runs past its box fades under a soft edge instead of ending in a sliced row.
+fn soft_edge(ui: &Ui, rect: Rect, fill: Color32) {
+    let steps = 8;
+    let band = 12.0 / steps as f32;
+    for i in 0..steps {
+        let a = (1.0 - i as f32 / steps as f32) * 0.85;
+        let c = Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), (a * 255.0) as u8);
+        let top = Rect::from_min_size(pos2(rect.min.x, rect.min.y + i as f32 * band), vec2(rect.width(), band + 0.5));
+        ui.painter().rect_filled(top, 0.0, c);
+        let bot = Rect::from_min_size(pos2(rect.min.x, rect.max.y - (i as f32 + 1.0) * band), vec2(rect.width(), band + 0.5));
+        ui.painter().rect_filled(bot, 0.0, c);
+    }
+}
+
 /// Portrait phone: bar, the stage with its transport, the layers and timeline band, and the tool
 /// sheet with the tab strip at its foot. The sheet takes height from the bottom and the frame
 /// keeps its whole shape above it, so the sheet never covers the picture.
@@ -979,6 +993,11 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     let h = body.height();
     let strip_h = 48.0;
     let tl_h = TL_H.min((h * 0.34).max(88.0));
+    let stage_w = (w - 24.0).max(80.0);
+    let ratio = comp_ratio(app);
+    // The picture is sized first, at its full width for the screen, and the sheet takes what is
+    // left above the strip. A tall sheet never squeezes the frame.
+    let frame_h = (stage_w.min(FRAME_W) / ratio).max(18.0);
     let sheet_min = if open {
         let want: f32 = match page {
             P_EDIT => 500.0,
@@ -987,12 +1006,10 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
             P_CLIP => 240.0,
             _ => 300.0,
         };
-        want.min((h - tl_h - 8.0 - TRANSPORT_P - 6.0 - 56.0).max(200.0))
+        want.min((h - tl_h - 8.0 - TRANSPORT_P - 6.0 - frame_h - 12.0).max(200.0))
     } else {
         strip_h
     };
-    let stage_w = (w - 24.0).max(80.0);
-    let ratio = comp_ratio(app);
     let room = (h - tl_h - sheet_min - 8.0 - TRANSPORT_P - 6.0).max(48.0);
     let mut fw = (room * ratio).min(stage_w).min(FRAME_W);
     let fh = (fw / ratio).max(18.0);
@@ -1081,6 +1098,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 let r = Rect::from_min_size(ui.cursor().min, vec2(body.width(), body.height().max(260.0)));
                 page_body(app, ui, r, page, p);
             });
+            soft_edge(ui, body, p.bar);
         }
     }
     // The strip: the five sections and the add button, always in reach.
