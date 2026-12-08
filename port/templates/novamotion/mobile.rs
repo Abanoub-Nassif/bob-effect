@@ -2328,11 +2328,24 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
         // Fixed ranges, so a drag does not chase the value it just wrote.
+        // One row per property: a 32dp card at a 40dp pitch with the value in a 76x24 pill on the
+        // right. No sliders: dragging the pill sideways changes the value, the same gesture the
+        // number boxes use, so the row is a control and not a readout.
         let mut row = |ui: &mut Ui, id: &str, name: &str, shown: String, v: f64, lo: f64, hi: f64| -> Option<f64> {
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 68.0), Sense::hover());
-            ui.add_space(6.0);
-            let frac = if hi > lo { ((v - lo) / (hi - lo)) as f32 } else { 0.0 };
-            big_slider(ui, id, rect, name, &shown, frac, p).map(|f| (lo + (f as f64) * (hi - lo)).clamp(lo, hi))
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
+            ui.add_space(8.0);
+            ui.painter().rect_filled(rect, 10.0, p.card);
+            ui.painter().text(pos2(rect.min.x + 16.0, rect.center().y), Align2::LEFT_CENTER, name, font(14.0), p.text);
+            let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, rect.center().y - 12.0), vec2(76.0, 24.0));
+            let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("{name} value"))));
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.bar.gamma_multiply(1.4) } else { p.bar });
+            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.dim);
+            if resp.dragged() {
+                let step = ((hi - lo) / 200.0).max(0.0001);
+                return Some((v + resp.drag_delta().x as f64 * step).clamp(lo, hi));
+            }
+            None
         };
         {
             let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
