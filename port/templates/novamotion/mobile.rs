@@ -222,6 +222,7 @@ enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
     Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
     Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff, Diamond, Chevron, Grid,
+    Target, Bracket, Clock,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -240,6 +241,24 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
             for dy in [-0.55_f32, 0.0, 0.55] {
                 pt.add(Shape::closed_line(poly(&[(0.0, dy - 0.38), (0.9, dy), (0.0, dy + 0.38), (-0.9, dy)]), st));
             }
+        }
+        Ic::Target => {
+            pt.circle_stroke(c, u * 0.85, st);
+            pt.circle_filled(c, u * 0.16, col);
+            for (a, b) in [((-1.0, 0.0), (-0.45, 0.0)), ((1.0, 0.0), (0.45, 0.0)), ((0.0, -1.0), (0.0, -0.45)), ((0.0, 1.0), (0.0, 0.45))] {
+                pt.line_segment([at(a.0, a.1), at(b.0, b.1)], st);
+            }
+        }
+        Ic::Bracket => {
+            for sx in [-1.0_f32, 1.0] {
+                pt.add(Shape::line(poly(&[(0.55 * sx, -0.85), (0.95 * sx, -0.85), (0.95 * sx, 0.85), (0.55 * sx, 0.85)]), st));
+            }
+            pt.line_segment([at(-0.2, 0.0), at(0.2, 0.0)], st);
+        }
+        Ic::Clock => {
+            pt.circle_stroke(c, u * 0.88, st);
+            pt.line_segment([at(0.0, 0.0), at(0.0, -0.55)], st);
+            pt.line_segment([at(0.0, 0.0), at(0.45, 0.1)], st);
         }
         Ic::Edit => {
             for (y, k) in [(-0.6_f32, -0.3_f32), (0.0, 0.4), (0.6, -0.1)] {
@@ -770,17 +789,20 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         meta = format!("{} · {:.1} s · selected", layer_look(ly).1, d);
     }
     ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 10.0), Align2::LEFT_TOP, fit_text(&name, r.width() - 24.0, T_TITLE), font(T_TITLE), p.text);
-    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 45.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 24.0, T_LABEL), font(T_LABEL), p.dim);
+    // The drawing fits "Shape · 12.4 s · selected" on this line, so the subtitle is set a step
+    // smaller than a label rather than truncated.
+    let meta_size = T_LABEL - 1.0;
+    ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 45.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 20.0, meta_size), font(meta_size), p.dim);
     let rows: [(&str, Ic, u8, u8, &str); 11] = [
-        ("Transform", Ic::Adjust, P_EDIT, 0, ""),
+        ("Transform", Ic::Target, P_EDIT, 0, ""),
         ("Keyframes", Ic::Diamond, P_EDIT, 0, ""),
         ("Effects", Ic::Effects, P_EFFECTS, 255, ""),
-        ("Mask", Ic::Shape, P_EDIT, 0, ""),
+        ("Mask", Ic::Bracket, P_EDIT, 0, ""),
         ("Text", Ic::Text, P_EDIT, 2, ""),
         ("Blend & matte", Ic::Layers, P_EDIT, 0, ""),
         ("Colour", Ic::Adjust, P_EFFECTS, 255, "Color Correction"),
         ("Audio", Ic::Light, P_EFFECTS, 255, "Audio"),
-        ("Speed", Ic::Cube, P_EFFECTS, 255, "Time"),
+        ("Speed", Ic::Clock, P_EFFECTS, 255, "Time"),
         ("3D", Ic::Cube, P_EDIT, 0, ""),
         ("More", Ic::More, P_MORE, 255, ""),
     ];
@@ -814,7 +836,7 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 ui.painter().rect_filled(Rect::from_min_size(pos2(rr.min.x, rr.min.y + 6.0), vec2(2.0, rr.height() - 12.0)), 1.0, p.accent);
             }
             draw_icon(ui, ic, pos2(rr.min.x + 16.0, rr.center().y), 13.0, if on { p.accent } else { p.dim });
-            ui.painter().text(pos2(rr.min.x + 30.0, rr.center().y), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
+            ui.painter().text(pos2(rr.min.x + 30.0, rr.center().y + 2.0), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
             // The drawing carries a chevron on the open row only.
             if on {
                 draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 10.0, rr.center().y), 10.0, p.dim);
@@ -1212,6 +1234,12 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         for (label, pg, tab) in chips.into_iter().take(shown) {
             let on = page == pg && (pg != P_EDIT || EDIT_TAB.load(Ordering::Relaxed) == tab);
             let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 29.0));
+            // The drawing gives every chip a pill: grey when closed, blue when open.
+            ui.painter().rect_filled(
+                cr.shrink(2.0),
+                10.0,
+                if on { p.accent.gamma_multiply(0.30) } else { p.line },
+            );
             // Keyed by the label: two chips can point at the same page and tab, and a shared id
             // makes egui paint its duplicate-id banner across the sheet.
             if tap(ui, &format!("chip-{label}"), cr, label, on, p, T_SMALL) {
