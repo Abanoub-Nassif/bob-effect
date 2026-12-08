@@ -1474,6 +1474,15 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
         // at y 528 to 593 against a band that starts at 514.
         let band = Rect::from_min_max(pos2(body.min.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
         let transport = Rect::from_min_size(band.min, vec2(band.width(), TRANSPORT_H));
+        // Measured off r7-01 at the same x: the band's transport strip is (7,8,12) and it carries a
+        // 2px (1dp) lighter edge at y=514, (30,32,36). Without both, the strip is the same colour as
+        // the picture above it and the band does not read as a band at all.
+        ui.painter().rect_filled(transport, 0.0, Color32::from_rgb(7, 8, 12));
+        ui.painter().rect_filled(
+            Rect::from_min_size(band.min, vec2(band.width(), 1.0)),
+            0.0,
+            Color32::from_rgb(30, 32, 36),
+        );
         play_row(app, ui, transport, p);
         let rows_top = TL_RULER + TL_GAP;
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
@@ -2216,6 +2225,10 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     let now = app.session.time().seconds();
     let selected: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
     ui.painter().rect_filled(r, 0.0, Color32::from_rgb(16, 19, 25));
+    // The drawing's ruler strip is darker than the track rows: (9,11,16) at its top rising to
+    // (11,14,20) at its foot, against the rows' (16,19,25). A flat (10,12,17) is within 2 of that
+    // ramp everywhere, so the ruler is painted before the ticks and the bars.
+    ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width(), TL_RULER)), 0.0, Color32::from_rgb(10, 12, 17));
     let x0 = r.min.x + 10.0;
     // The last label is not cut: the ruler and the bars both end by a label's width.
     let x1 = (r.max.x - 34.0).max(x0 + 1.0);
