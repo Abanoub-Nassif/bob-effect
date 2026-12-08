@@ -291,11 +291,14 @@ def _strip_background(im, pristine):
     return im, True
 
 
-def _foreground(Image, stripped) -> "Image":
-    """The artwork trimmed to its bounds and centred on a transparent CANVAS_PX canvas."""
+def _foreground(Image, stripped, box_px: int = None) -> "Image":
+    """The artwork trimmed to its bounds and centred on a transparent CANVAS_PX canvas. `box_px`
+    is how much of the canvas the artwork may fill: the safe zone by default, the whole canvas
+    for artwork that is meant to run to the edges and let the launcher's mask do the cutting."""
+    box_px = ARTWORK_PX if box_px is None else box_px
     box = stripped.split()[3].getbbox()
     art = stripped.crop(box) if box else stripped
-    scale = min(ARTWORK_PX / art.width, ARTWORK_PX / art.height)
+    scale = min(box_px / art.width, box_px / art.height)
     art = art.resize(
         (max(1, round(art.width * scale)), max(1, round(art.height * scale))),
         Image.LANCZOS,
@@ -365,7 +368,9 @@ def generate(src: Path, app: str, res_dir: Path, explicit: Path = None) -> Path:
         # The artwork is already a shaped tile: keep it whole and continue its edge colour as the
         # adaptive background, so a circle or squircle mask crops the background, never the tile.
         color = _edge_color(pristine)
-        foreground = _foreground(Image, pristine)
+        # Full bleed: the tile fills the whole adaptive canvas, so the launcher's own mask is the
+        # only thing that cuts it. No inner padding, no shrunken artwork.
+        foreground = _foreground(Image, pristine, box_px=CANVAS_PX)
     else:
         stripped, _changed = _strip_background(work, pristine=pristine)
         foreground = _foreground(Image, stripped)
