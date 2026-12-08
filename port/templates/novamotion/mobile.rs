@@ -4353,6 +4353,23 @@ mod nova_shell {
         h.run_steps(3);
     }
 
+    /// Open the tool sheet in every layout. The sheet's own tool row is gone from the drawing's
+    /// layout, so a phone reaches the tools through the More page's Tools row; a layout that
+    /// still draws the rail's More-tools icon uses that instead.
+    fn open_tools(h: &mut egui_kittest::Harness<'_, EffectcraftApp>) {
+        if TOOL_SHEET.load(Ordering::Relaxed) == 1 {
+            return;
+        }
+        if click_if(h, "More tools") {
+            return;
+        }
+        show_page(h, P_MORE);
+        click(h, "Tools");
+        assert_eq!(TOOL_SHEET.load(Ordering::Relaxed), 1, "the tool sheet did not open from the More page");
+        // Leave the editor behind the sheet, so the shots taken with it open still show the comp.
+        show_page(h, P_PREVIEW);
+    }
+
     /// Drag the pointer the way a finger does, through the same synthetic queue the control
     /// channel uses: one pointer event per frame, so egui sees a real press, moves and release.
     fn drag(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, from: egui::Pos2, to: egui::Pos2, steps: usize) {
@@ -4611,23 +4628,24 @@ mod nova_shell {
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "{tag}: delete did not remove a layer; status {:?}", hz.state().ui.status);
         use crate::state::Tool;
         for (l, t) in [("Hand", Tool::Hand), ("Zoom", Tool::Zoom), ("Select", Tool::Selection)] {
-            // The tool modes live in the tool sheet in every layout now, behind the More-tools icon.
-            click(&mut hz, "More tools");
+            // The tool modes live in the tool sheet in every layout now, behind the More page's
+            // Tools row on a phone and the rail's More-tools icon where that is drawn.
+            open_tools(&mut hz);
             click(&mut hz, &format!("Tool: {l}"));
             assert_eq!(hz.state().ui.tool, t, "tool {l}");
         }
         for (l, t) in [("Pen", Tool::Pen), ("Type", Tool::Type)] {
-            click(&mut hz, "More tools");
+            open_tools(&mut hz);
             click(&mut hz, &format!("Tool: {l}"));
             assert_eq!(hz.state().ui.tool, t, "tool {l}");
         }
-        click(&mut hz, "More tools");
+        open_tools(&mut hz);
         click(&mut hz, "Tool: Shape");
         shot(&mut hz, &format!("{tag}-tools-shape"));
-        click(&mut hz, "More tools");
+        open_tools(&mut hz);
         click(&mut hz, "Variant: Ellipse Tool");
         assert_eq!(hz.state().ui.tool, Tool::Ellipse, "shape variant");
-        click(&mut hz, "More tools");
+        open_tools(&mut hz);
         click(&mut hz, "Tool: Select");
         click(&mut hz, "Play");
         hz.run_steps(4);
@@ -4952,8 +4970,10 @@ mod nova_shell {
         hz.run_steps(3);
         let before = hz.state_mut().session.execute("view.get3D", json!({})).map(|v| v.to_string()).unwrap_or_default();
         use crate::state::Tool;
+        open_tools(&mut hz);
         click(&mut hz, "Tool: Orbit");
         assert_eq!(hz.state().ui.tool, Tool::Orbit, "the Orbit tool did not select");
+        show_page(&mut hz, P_PREVIEW);
         let c = crate::panels::viewer::comp_to_screen(&hz.ctx, [320.0, 180.0]).expect("the composition viewer is not visible");
         drag(&mut hz, c, c + vec2(90.0, 45.0), 10);
         let after_drag = hz.state_mut().session.execute("view.get3D", json!({})).map(|v| v.to_string()).unwrap_or_default();
