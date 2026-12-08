@@ -222,7 +222,7 @@ enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
     Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
     Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff, Diamond, Chevron, Grid,
-    Target, Bracket, Clock, DotLine, Beam, Wave,
+    Target, Bracket, Clock, DotLine, Beam, Wave, Brush,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -270,6 +270,11 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
             pt.line_segment([at(0.0, -0.85), at(0.0, 0.85)], st);
             pt.line_segment([at(-0.5, -0.85), at(0.5, -0.85)], st);
             pt.line_segment([at(-0.5, 0.85), at(0.5, 0.85)], st);
+        }
+        // The drawing's brush mark: a handle and a head.
+        Ic::Brush => {
+            pt.line_segment([at(-0.85, 0.85), at(0.25, -0.25)], st);
+            pt.add(Shape::line(poly(&[(0.2, -0.8), (0.85, -0.15), (0.45, 0.25), (-0.2, -0.4)]), st));
         }
         // The drawing's audio mark: a level meter.
         Ic::Wave => {
@@ -1250,8 +1255,14 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             0.0
         };
         let mut x = sheet.min.x + 12.0;
-        for (label, pg, tab) in chips.into_iter().take(shown) {
-            let on = page == pg && (pg != P_EDIT || EDIT_TAB.load(Ordering::Relaxed) == tab);
+        static EDIT_CHIP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+        for (ci, (label, pg, tab)) in chips.into_iter().take(shown).enumerate() {
+            // Transform and Keyframes share a page and a tab, so the chip that was tapped is what
+            // marks the open one; keying on the page alone lit both.
+            let on = page == pg
+                && (pg != P_EDIT
+                    || (EDIT_TAB.load(Ordering::Relaxed) == tab
+                        && EDIT_CHIP.load(Ordering::Relaxed) as usize == ci));
             let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 29.0));
             // The drawing gives every chip a pill: grey when closed, blue when open.
             ui.painter().rect_filled(
@@ -1265,6 +1276,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 PAGE.store(pg, Ordering::Relaxed);
                 if pg == P_EDIT {
                     EDIT_TAB.store(tab, Ordering::Relaxed);
+                    EDIT_CHIP.store(ci as u8, Ordering::Relaxed);
                 }
                 PANEL_OPEN.store(1, Ordering::Relaxed);
             }
@@ -1293,9 +1305,9 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
     let items: [(&str, u8, Ic); 5] = [
         ("Layers", P_LAYERS, Ic::Layers),
         ("Media", P_MEDIA, Ic::Media),
-        ("Effects", P_EFFECTS, Ic::Effects),
-        ("Properties", P_EDIT, Ic::Adjust),
-        ("More", P_MORE, Ic::More),
+        ("Effects", P_EFFECTS, Ic::Wave),
+        ("Properties", P_EDIT, Ic::Text),
+        ("More", P_MORE, Ic::Brush),
     ];
     let fab = Rect::from_center_size(pos2(strip.max.x - 34.0, strip.center().y), vec2(38.0, 38.0));
     let room = strip.width() - 76.0;
@@ -2445,8 +2457,9 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, rect.center().y - 12.0), vec2(76.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
-            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.bar.gamma_multiply(1.4) } else { p.bar });
-            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.dim);
+            ui.painter().rect_filled(pill.expand(1.0), 13.0, p.line);
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.card.gamma_multiply(1.4) } else { p.card });
+            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
             if resp.dragged() {
                 let step = ((hi - lo) / 200.0).max(0.0001);
                 return Some((v + resp.drag_delta().x as f64 * step).clamp(lo, hi));
@@ -2464,8 +2477,9 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let pill = Rect::from_min_size(pos2(rect.max.x - 96.0, rect.center().y - 12.0), vec2(88.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
-            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.bar.gamma_multiply(1.4) } else { p.bar });
-            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.dim);
+            ui.painter().rect_filled(pill.expand(1.0), 13.0, p.line);
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.card.gamma_multiply(1.4) } else { p.card });
+            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
             if resp.dragged() {
                 let d = resp.drag_delta();
                 let s1 = ((hi1 - lo1) / 200.0).max(0.0001);
@@ -2474,11 +2488,6 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             }
             None
         };
-        {
-            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
-            ui.add_space(4.0);
-            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "TRANSFORM", font(11.0), p.dim);
-        }
         if pos.len() >= 2 {
             let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
             if let Some((nx, ny)) = row2(ui, "p", "Position", format!("{x:.0} · {y:.0}"), x, y, 0.0, cw, 0.0, ch) {
@@ -2502,11 +2511,6 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             edits.push(("transform/opacity", json!(no)));
         }
         // The Timeline's switch columns (Solo, Lock, Shy, Motion blur, Adjustment, Guide).
-        {
-            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
-            ui.add_space(6.0);
-            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "SWITCHES", font(11.0), p.dim);
-        }
         let sw_names = ["Solo", "Lock", "Shy", "Motion blur", "Adjustment", "Guide"];
         let sw_keys = ["solo", "lock", "shy", "motionBlur", "adjustment", "guide"];
         for line in [vec![0usize, 1, 2], vec![3usize, 4, 5]] {
