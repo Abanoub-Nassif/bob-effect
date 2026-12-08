@@ -498,13 +498,19 @@ def intent_filter_toml(app):
         )
 
         # The same match for a content: URI that carries a type: a filter with no type does not
-        # match a typed URI, so declare the types a provider serves a project file as, next to the
-        # path pattern. No "*/*": that would list the app for every file on the phone.
-        filters.append(
-            '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT"], data = [{0}, {1}] }}'.format(
-                _by_extension_data(exts),
-                ", ".join('{{ mime_type = "{0}" }}'.format(m) for m in PROVIDER_PROJECT_MIMES),
+        # match a typed URI, so declare the types a provider serves a project file as. Each type is
+        # paired with the path pattern in one data element, so the type alone never matches: the
+        # app used to offer itself for every JSON and zip on the phone, because a bare
+        # ``mime_type`` entry in this filter matched any file of that type anywhere.
+        typed = ", ".join(
+            '{{ scheme = "content", host = "*", path_pattern = "{0}", mime_type = "{1}" }}'.format(
+                _path_pattern(ext), mime
             )
+            for ext in exts
+            for mime in PROVIDER_PROJECT_MIMES
+        )
+        filters.append(
+            '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT"], data = [{0}] }}'.format(typed)
         )
 
     return "[" + ", ".join(filters) + "]"

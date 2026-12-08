@@ -1909,10 +1909,52 @@ public final class __CLASS__ extends NativeActivity {
     /** The largest document the app stages, and how many a multi-file pick may bring in. */
     private static final long MAX_IMPORT_BYTES = 512L * 1024L * 1024L;
     private static final int MAX_IMPORT_FILES = 24;
+    /** The most one incoming share may stage in total, however many files it names. */
+    private static final long MAX_IMPORT_TOTAL_BYTES = 2L * 1024L * 1024L * 1024L;
+    /** Staged copies older than this are deleted before a new share is staged. */
+    private static final long STAGING_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L;
+
+    /**
+     * Delete staged working copies a share or a picker left behind: anything older than a week, and
+     * the oldest files while the folder is over the share budget. Called before staging, so a phone
+     * that has been handed a lot of files does not keep them forever.
+     */
+    private void pruneStaging() {
+        try {
+            File dir = new File(appStorageDir(), "media");
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            long now = System.currentTimeMillis();
+            long total = 0;
+            List<File> kept = new ArrayList<>();
+            for (File f : files) {
+                if (!f.isFile()) continue;
+                if (now - f.lastModified() > STAGING_MAX_AGE_MS) {
+                    if (f.delete()) continue;
+                }
+                kept.add(f);
+                total += f.length();
+            }
+            if (total <= MAX_IMPORT_TOTAL_BYTES) return;
+            kept.sort((a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            for (File f : kept) {
+                if (total <= MAX_IMPORT_TOTAL_BYTES) break;
+                long size = f.length();
+                if (f.delete()) total -= size;
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "Could not prune staged files: " + e);
+        }
+    }
 
     private void copyUriToFile(Uri uri, File destination) throws Exception {
+        copyUriToFile(uri, destination, MAX_IMPORT_BYTES);
+    }
+
+    /** Copy one document, refusing it when it would take the share past its remaining budget. */
+    private void copyUriToFile(Uri uri, File destination, long limit) throws Exception {
         try {
-            copyUriToFileRaw(uri, destination);
+            copyUriToFileRaw(uri, destination, limit);
         } catch (Exception error) {
             // A copy stopped by the size cap or a read error must not leave a truncated file behind.
             destination.delete();
@@ -1920,7 +1962,7 @@ public final class __CLASS__ extends NativeActivity {
         }
     }
 
-    private void copyUriToFileRaw(Uri uri, File destination) throws Exception {
+    private void copyUriToFileRaw(Uri uri, File destination, long limit) throws Exception {
         long declared = 0;
         try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
@@ -1928,9 +1970,9 @@ public final class __CLASS__ extends NativeActivity {
                 if (index >= 0 && !cursor.isNull(index)) declared = cursor.getLong(index);
             }
         } catch (Exception ignored) { }
-        if (declared > MAX_IMPORT_BYTES) {
+        if (declared > limit) {
             throw new Exception("That document is " + (declared / (1024 * 1024)) + " MB; the app stages at most "
-                    + (MAX_IMPORT_BYTES / (1024 * 1024)) + " MB of one file at a time.");
+                    + (limit / (1024 * 1024)) + " MB of one file at a time.");
         }
         try (android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r")) {
             if (pfd != null) {
@@ -1960,8 +2002,8 @@ public final class __CLASS__ extends NativeActivity {
             long total = 0;
             while ((count = in.read(buffer)) != -1) {
                 total += count;
-                if (total > MAX_IMPORT_BYTES) {
-                    throw new Exception("That document is larger than the " + (MAX_IMPORT_BYTES / (1024 * 1024)) + " MB the app stages at a time.");
+                if (total > limit) {
+                    throw new Exception("That document is larger than the " + (limit / (1024 * 1024)) + " MB the app stages at a time.");
                 }
                 out.write(buffer, 0, count);
             }
@@ -2016,13 +2058,28 @@ public final class __CLASS__ extends NativeActivity {
         if (intent == null) return;
         List<Uri> uris = collectIncomingUris(intent);
         if (uris.isEmpty()) return;
+        // A share is not the picker: ACTION_SEND_MULTIPLE carries as many URIs as the sending app
+        // likes, so cap the count here as well, and keep a total budget across the whole share so
+        // one intent cannot fill the phone's storage.
+        if (uris.size() > MAX_IMPORT_FILES) {
+            Log.w(TAG, "An incoming share carried " + uris.size() + " files; staging the first " + MAX_IMPORT_FILES);
+            uris = new ArrayList<>(uris.subList(0, MAX_IMPORT_FILES));
+        }
         for (Uri uri : uris) persistPermission(uri, intent);
+        final List<Uri> incoming = uris;
         io.execute(() -> {
-            for (Uri uri : uris) {
+            long budget = MAX_IMPORT_TOTAL_BYTES;
+            pruneStaging();
+            for (Uri uri : incoming) {
+                if (budget <= 0) {
+                    Log.w(TAG, "Staging budget reached; the rest of the share was not staged");
+                    break;
+                }
                 try {
                     File stage = newStageFile(displayName(uri), uri);
-                    copyUriToFile(uri, stage);
+                    copyUriToFile(uri, stage, budget);
                     rememberUri(stage, uri);
+                    budget -= stage.length();
                     intentPaths.offer(stage.getAbsolutePath());
                 } catch (Exception e) {
                     Log.e(TAG, "Could not open the file the system handed the app: " + uri, e);

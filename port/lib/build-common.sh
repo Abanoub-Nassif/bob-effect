@@ -146,8 +146,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # resolved from the launcher crate below and compared against the release tag, so it must never be
 # a builder-toolchain number.
 BUILDER_VERSION="0.0.0"
-UPDATE_API_URL="https://api.github.com/repos/Abanoub-Nassif/nova-motion/releases/latest"
-UPDATE_PAGE_URL="https://github.com/Abanoub-Nassif/nova-motion/releases/latest"
+UPDATE_API_URL="https://api.github.com/repos/Abanoub-Nassif/bob-effect/releases/latest"
+UPDATE_PAGE_URL="https://github.com/Abanoub-Nassif/bob-effect/releases/latest"
 
 mkdir -p "$ROOT/source" "$ROOT/build" "$ROOT/output" "$ROOT/logs" "$ROOT/keys" "$ROOT/adapters"
 
