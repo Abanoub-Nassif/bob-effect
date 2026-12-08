@@ -35,7 +35,7 @@ static PANEL_OPEN: AtomicU8 = AtomicU8::new(0);
 /// Fullscreen: the preview alone, with its transport, and nothing else on the glass.
 static FOCUS: AtomicU8 = AtomicU8::new(0);
 /// The composition guides drawn over the frame from the view rail.
-static GRID: AtomicU8 = AtomicU8::new(0);
+static GRID: AtomicU8 = AtomicU8::new(1);
 /// Which way up the screen was last frame: 0 portrait, 1 landscape, 2 not seen yet.
 static LAST_LAND: AtomicU8 = AtomicU8::new(2);
 /// 1 = the home screen lists every recent project (the "See all" link).
@@ -670,6 +670,37 @@ fn draw_guides(ui: &Ui, frame: Rect) {
         let y = frame.min.y + frame.height() * f;
         ui.painter().line_segment([pos2(x, frame.min.y), pos2(x, frame.max.y)], st);
         ui.painter().line_segment([pos2(frame.min.x, y), pos2(frame.max.x, y)], st);
+    }
+    // The dashed title-card box and its caption, the way the mockup draws them: a tenth of the
+    // frame in from every edge, with the caption along the top of the box.
+    let inset = frame.shrink2(vec2(frame.width() * 0.10, frame.height() * 0.10));
+    if inset.width() < 24.0 || inset.height() < 18.0 {
+        return;
+    }
+    let dash = egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 92));
+    let step = 7.0_f32;
+    let mut x = inset.min.x;
+    while x < inset.max.x {
+        let x2 = (x + step * 0.6).min(inset.max.x);
+        ui.painter().line_segment([pos2(x, inset.min.y), pos2(x2, inset.min.y)], dash);
+        ui.painter().line_segment([pos2(x, inset.max.y), pos2(x2, inset.max.y)], dash);
+        x += step;
+    }
+    let mut y = inset.min.y;
+    while y < inset.max.y {
+        let y2 = (y + step * 0.6).min(inset.max.y);
+        ui.painter().line_segment([pos2(inset.min.x, y), pos2(inset.min.x, y2)], dash);
+        ui.painter().line_segment([pos2(inset.max.x, y), pos2(inset.max.x, y2)], dash);
+        y += step;
+    }
+    if inset.width() > 120.0 {
+        ui.painter().text(
+            pos2(inset.center().x, inset.min.y + 9.0),
+            Align2::CENTER_CENTER,
+            "B O B   E F F E C T   ·   T I T L E   C A R D",
+            font(7.5),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 120),
+        );
     }
 }
 
