@@ -746,6 +746,12 @@ elif app == "effectcraft":
         "        // The view's name is chrome the design does not carry over the picture.\n",
     ):
         fixed.append("crates/ui-egui/src/panels/viewer.rs (no view-name label over the picture)")
+    if fix(
+        "crates/ui-egui/src/panels/viewer/tools.rs",
+        "    for l in ectx.comp.layers.iter().filter(|l| (l.is_camera() || l.is_light()) && l.is_active_at(ectx.time)) {\n",
+        "    // A rig is drawn only for a camera or light that is selected: the design carries no gizmo\n    // over the picture while something else is being edited.\n    for l in ectx.comp.layers.iter().filter(|l| (l.is_camera() || l.is_light()) && l.is_active_at(ectx.time) && selected.contains(&l.id)) {\n",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer/tools.rs (rigs only when selected)")
     # 0. Allow unsafe code in workspace for hardware surface interop.
     if fix(
         "Cargo.toml",
