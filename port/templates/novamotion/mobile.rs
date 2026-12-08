@@ -1197,7 +1197,9 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             }
             let on = page == pg && (pg != P_EDIT || EDIT_TAB.load(Ordering::Relaxed) == tab);
             let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 29.0));
-            if tap(ui, &format!("chip{pg}{tab}"), cr, label, on, p, T_SMALL) {
+            // Keyed by the label: two chips can point at the same page and tab, and a shared id
+            // makes egui paint its duplicate-id banner across the sheet.
+            if tap(ui, &format!("chip-{label}"), cr, label, on, p, T_SMALL) {
                 PAGE.store(pg, Ordering::Relaxed);
                 if pg == P_EDIT {
                     EDIT_TAB.store(tab, Ordering::Relaxed);
