@@ -747,6 +747,12 @@ elif app == "effectcraft":
     ):
         fixed.append("crates/ui-egui/src/panels/viewer.rs (no view-name label over the picture)")
     if fix(
+        "crates/ui-egui/src/panels/viewer/view.rs",
+        "        if comp.has_3d()\n            && let Some(chosen) = pane_selector(app, ui, i + 1, r, v)\n        {\n            picked = Some((i + 1, chosen));\n        }\n",
+        "        // No view selector over the picture: the drawing carries no such chip.\n",
+    ):
+        fixed.append("crates/ui-egui/src/panels/viewer/view.rs (no view selector chip)")
+    if fix(
         "crates/ui-egui/src/panels/viewer/tools.rs",
         "    for l in ectx.comp.layers.iter().filter(|l| (l.is_camera() || l.is_light()) && l.is_active_at(ectx.time)) {\n",
         "    // A rig is drawn only for a camera or light that is selected: the design carries no gizmo\n    // over the picture while something else is being edited.\n    for l in ectx.comp.layers.iter().filter(|l| (l.is_camera() || l.is_light()) && l.is_active_at(ectx.time) && selected.contains(&l.id)) {\n",
