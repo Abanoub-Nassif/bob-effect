@@ -880,18 +880,18 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let on = DOCK_ROW.load(Ordering::Relaxed) as usize == i;
             let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-            let fill = if on {
-                p.accent.gamma_multiply(0.20)
-            } else if resp.hovered() || resp.is_pointer_button_down_on() {
-                p.card
-            } else {
-                Color32::TRANSPARENT
-            };
-            ui.painter().rect_filled(rr, 9.0, fill);
             if on {
-                ui.painter().rect_filled(Rect::from_min_size(pos2(rr.min.x, rr.min.y + 6.0), vec2(2.0, rr.height() - 12.0)), 1.0, p.accent);
+                // Measured off r7-01: the open row is a flat band across the whole column, no
+                // radius and no inset, tinted (18,27,47), with a 2px accent line at its very left
+                // edge. The old rounded pill at accent x0.20 was brighter than the drawing's tint.
+                let band = Rect::from_min_max(pos2(r.min.x, rowr.min.y), pos2(r.max.x, rowr.min.y + row_h));
+                ui.painter().rect_filled(band, 0.0, Color32::from_rgb(18, 27, 47));
+                ui.painter().rect_filled(Rect::from_min_size(band.min, vec2(2.0, band.height())), 0.0, p.accent);
+            } else if resp.hovered() || resp.is_pointer_button_down_on() {
+                ui.painter().rect_filled(rr, 9.0, p.card);
             }
-            draw_icon(ui, ic, pos2(rr.min.x + 16.0, rr.center().y), 13.0, if on { p.accent } else { p.dim });
+            // The drawing's row icons are 20px, which is 10dp.
+            draw_icon(ui, ic, pos2(rr.min.x + 16.0, rr.center().y), 10.0, if on { p.accent } else { p.dim });
             // The drawing sets the row labels medium and only the layer name bold.
             ui.painter().text(pos2(rr.min.x + 30.0, rr.center().y + 2.0), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
             // The drawing carries a chevron on the open row only.
@@ -5192,6 +5192,22 @@ mod nova_shell {
                         Err(e) => eprintln!("mockup fixture: {path} read failed: {e}"),
                     }
                 }
+            }
+            // The drawing's TITLE bar runs from about 1.68s to 7.54s where the fixture's runs the
+            // whole comp. The engine is an external crate, so dump the command ids once to find the
+            // one that sets a layer's in and out instead of guessing its name.
+            {
+                let all = crate::menus::menu_items(hz.state_mut());
+                let ids: Vec<String> = all.iter().map(|it| it.id.clone()).collect();
+                let hits: Vec<&String> = ids
+                    .iter()
+                    .filter(|id| {
+                        let l = id.to_lowercase();
+                        l.contains("trim") || l.contains("time") || l.contains("duration") || l.contains("layer.in") || l.contains("layer.out")
+                    })
+                    .collect();
+                eprintln!("mockup fixture: timing-ish command ids = {:?}", hits);
+                eprintln!("mockup fixture: {} commands total", ids.len());
             }
             // The drawing shows keyframes on the Shape and TITLE bars; give both layers two so the
             // bars draw them where the drawing has them.
