@@ -1007,7 +1007,10 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
             P_CLIP => 240.0,
             _ => 300.0,
         };
-        want.min((h - tl_h - 8.0 - TRANSPORT_P - 6.0 - frame_h - 12.0).max(200.0))
+        // A short window (the keyboard is up) keeps at least half of it for the sheet, so the page
+        // and the field being typed into stay on screen instead of shrinking to a sliver.
+        let floor = (h * 0.5).min(360.0);
+        want.min((h - tl_h - 8.0 - TRANSPORT_P - 6.0 - frame_h - 12.0).max(floor))
     } else {
         strip_h
     };
@@ -1073,7 +1076,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         top = head.max.y + 2.0;
         // With the keyboard up the sheet is short: the tool row and the chips give way so the page,
         // and the field being typed into, keeps real height instead of vanishing.
-        let tight = (strip.min.y - 4.0) - top < 150.0;
+        let tight = (strip.min.y - 4.0) - top < 240.0;
         // The tools live in the sheet: a phone in portrait has no rail to put them on.
         if page != P_MORE && !tight {
             tool_row(app, ui, Rect::from_min_size(pos2(sheet.min.x + 6.0, top), vec2(sheet.width() - 12.0, 38.0)), p);
@@ -4745,6 +4748,7 @@ mod nova_shell {
             .or_else(|| hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.id.0)));
         if let Some(lid) = lid {
             hz.state_mut().session.state.selected_layers = vec![effectcraft_engine::project::LayerId(lid)];
+            hz.state_mut().session.set_time(effectcraft_time::Tick::from_seconds_f64(2.0));
             let _ = hz.state_mut().session.execute("prop.set", json!({"layer": lid, "path": "transform/opacity", "value": 55.0}));
             hz.run_steps(3);
             let keys = hz
@@ -4760,6 +4764,7 @@ mod nova_shell {
         hz.state_mut().ui.start_screen = false;
         if let Some(lid) = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.id.0)) {
             hz.state_mut().session.state.selected_layers = vec![effectcraft_engine::project::LayerId(lid)];
+            hz.state_mut().session.set_time(effectcraft_time::Tick::from_seconds_f64(2.0));
             let _ = hz.state_mut().session.execute("prop.set", json!({"layer": lid, "path": "transform/opacity", "value": 55.0}));
             hz.run_steps(4);
             shot(&mut hz, "phone-portrait-keyframes");
