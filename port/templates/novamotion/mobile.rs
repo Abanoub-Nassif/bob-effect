@@ -4385,10 +4385,17 @@ mod nova_shell {
             return;
         }
         show_page(h, P_MORE);
-        click(h, "Tools");
-        assert_eq!(TOOL_SHEET.load(Ordering::Relaxed), 1, "the tool sheet did not open from the More page");
-        // Leave the editor behind the sheet, so the shots taken with it open still show the comp.
-        show_page(h, P_PREVIEW);
+        // A sheet left open by the step before covers this row: the first tap lands on its scrim
+        // and only closes it, so give the row up to three taps.
+        for _ in 0..3 {
+            click(h, "Tools");
+            if TOOL_SHEET.load(Ordering::Relaxed) == 1 {
+                // Leave the editor behind the sheet, so a shot taken with it open still shows the comp.
+                show_page(h, P_PREVIEW);
+                return;
+            }
+        }
+        panic!("the tool sheet did not open from the More page");
     }
 
     /// Drag the pointer the way a finger does, through the same synthetic queue the control
