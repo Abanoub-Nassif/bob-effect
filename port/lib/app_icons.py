@@ -305,6 +305,29 @@ def _foreground(Image, stripped) -> "Image":
     return canvas
 
 
+def _has_own_shape(im) -> bool:
+    """True when the artwork is already a shaped tile: transparent corners mean it carries its
+    own outline (a rounded square, a disc), and stripping its background would throw that shape
+    away. Those icons are used whole, inset into the safe zone, so any launcher mask crops only
+    the background and the tile stays a whole rounded square."""
+    im = im.convert("RGBA")
+    w, h = im.size
+    corners = [im.getpixel((0, 0)), im.getpixel((w - 1, 0)), im.getpixel((0, h - 1)), im.getpixel((w - 1, h - 1))]
+    return all(c[3] < 24 for c in corners)
+
+
+def _edge_color(im) -> str:
+    """The colour just inside the tile's own edge, so the adaptive background continues it."""
+    im = im.convert("RGBA")
+    w, h = im.size
+    picks = [im.getpixel((int(w * 0.06), h // 2)), im.getpixel((w // 2, int(h * 0.06))), im.getpixel((int(w * 0.94), h // 2))]
+    picks = [p for p in picks if p[3] > 200] or [(0, 0, 0, 255)]
+    r = sum(p[0] for p in picks) // len(picks)
+    g = sum(p[1] for p in picks) // len(picks)
+    b = sum(p[2] for p in picks) // len(picks)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
 def _write_legacy(source: Path, work, res_dir: Path) -> None:
     """The flat density icons file managers and non-adaptive surfaces still read."""
     Image, _ = _pillow()
@@ -337,8 +360,15 @@ def generate(src: Path, app: str, res_dir: Path, explicit: Path = None) -> Path:
         bg = Image.new("RGBA", pristine.size, (0, 0, 0, 255))
         bg.alpha_composite(pristine)
         pristine = bg
-    stripped, _changed = _strip_background(work, pristine=pristine)
-    foreground = _foreground(Image, stripped)
+    own_shape = _has_own_shape(pristine)
+    if own_shape:
+        # The artwork is already a shaped tile: keep it whole and continue its edge colour as the
+        # adaptive background, so a circle or squircle mask crops the background, never the tile.
+        color = _edge_color(pristine)
+        foreground = _foreground(Image, pristine)
+    else:
+        stripped, _changed = _strip_background(work, pristine=pristine)
+        foreground = _foreground(Image, stripped)
 
     # The flat density icons keep the artwork exactly as it looks today (background
     # included); only the adaptive foreground gets the background stripped away.

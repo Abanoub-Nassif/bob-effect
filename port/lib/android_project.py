@@ -151,6 +151,10 @@ def manifest_xml(android_meta):
         )
         if application.get(key) is not None
     ]
+    # A round launcher needs the round layer named, or it masks the square one and the tile's
+    # corners get cut off.
+    if application.get("icon") is not None and not any(a.startswith("android:roundIcon=") for a in app_attrs):
+        app_attrs.append('android:roundIcon="@mipmap/ic_launcher_round"')
     if "hardware_accelerated" in application:
         app_attrs.append(f'android:hardwareAccelerated="{"true" if application["hardware_accelerated"] else "false"}"')
     else:

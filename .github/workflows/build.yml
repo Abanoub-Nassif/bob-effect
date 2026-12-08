@@ -89,7 +89,7 @@ jobs:
         run: |
           mkdir -p keys
           if [ "$MODE" = "debug" ]; then S=build-debug.sh; else S=build.sh; fi
-          bash "port/$S" -effectcraft "-$SOURCE" -appname="Bob Effect" -packagename=com.bobeffect.app -appicon="$PWD/port/assets/novamotion/icon.png"
+          bash "port/$S" -effectcraft "-$SOURCE" -appname="Bob Effect" -packagename=com.bobeffect.app -appicon="$PWD/port/templates/novamotion/bob-tile.png"
       - name: Sign the APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
