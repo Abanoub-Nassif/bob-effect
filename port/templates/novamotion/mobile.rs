@@ -815,7 +815,10 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             }
             draw_icon(ui, ic, pos2(rr.min.x + 16.0, rr.center().y), 13.0, if on { p.accent } else { p.dim });
             ui.painter().text(pos2(rr.min.x + 30.0, rr.center().y), Align2::LEFT_CENTER, label, font(T_BODY), p.text);
-            draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 10.0, rr.center().y), 10.0, p.dim);
+            // The drawing carries a chevron on the open row only.
+            if on {
+                draw_icon(ui, Ic::Chevron, pos2(rr.max.x - 10.0, rr.center().y), 10.0, p.dim);
+            }
             if resp.clicked() {
                 if !cat.is_empty() {
                     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("nova-fx-cat"), cat.to_string()));
