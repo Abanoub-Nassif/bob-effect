@@ -36,6 +36,7 @@ jobs:
         working-directory: ec
         env:
           NOVA_SHOTS: ${{ github.workspace }}/shots
+          NOVA_VIEWER_DEBUG: "1"
           WGPU_BACKEND: vulkan
         run: cargo test -p effectcraft-ui-egui --lib nova_shell -- --test-threads=1 --nocapture
       # The screens go to a branch, not an artifact: artifact storage is shared with the

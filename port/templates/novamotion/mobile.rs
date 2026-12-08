@@ -1441,6 +1441,20 @@ fn panel(app: &mut EffectcraftApp, ui: &mut Ui, kind: PanelKind, r: Rect) {
     app.ui.viewer.transparency_grid = false;
     app.ui.focused = kind;
     app.panel_body(ui, kind, r);
+    // Diagnostic, off unless the run asks for it: what the panel asked for, what the viewer left
+    // in place, and the pixel ratio, so a render that comes back short can be read off the log.
+    if std::env::var_os("NOVA_VIEWER_DEBUG").is_some() {
+        eprintln!(
+            "nova-viewer kind={:?} rect={:.1}x{:.1} ppp={:.3} zoom_after={:?} fit_up={} pan={:?}",
+            kind,
+            r.width(),
+            r.height(),
+            ui.ctx().pixels_per_point(),
+            app.ui.viewer.zoom,
+            app.ui.viewer.fit_up_to_100,
+            app.ui.viewer.pan
+        );
+    }
 }
 
 /// The five tabs at the foot of a portrait phone.
