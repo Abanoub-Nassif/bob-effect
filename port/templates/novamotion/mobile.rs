@@ -4993,7 +4993,7 @@ mod nova_shell {
             }
             // The drawing's layers are flat: a 3D layer draws an axis gizmo over the picture that
             // the design does not have.
-            for name in ["Shape 1", "TITLE"] {
+            for name in ["Shape 1", "TITLE", "Light 1"] {
                 if let Some(lid) = session
                     .active_comp()
                     .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
@@ -5021,9 +5021,9 @@ mod nova_shell {
                 }
                 // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
                 for (path, v) in [
-                    ("contents/Ellipse Path 1/size", json!([420.0, 420.0])),
+                    ("contents/group/contents/ellipse/size", json!([420.0, 420.0])),
                     (
-                        "contents/Gradient Stroke 1/colors",
+                        "contents/group/contents/gstroke/colors",
                         json!({"colors": [[0.0, [0.30, 0.72, 0.75, 1.0]], [0.5, [0.62, 0.64, 0.68, 1.0]], [1.0, [0.95, 0.55, 0.25, 1.0]]], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
                     ),
                 ] {
