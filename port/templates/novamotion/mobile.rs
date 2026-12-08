@@ -4499,6 +4499,7 @@ mod nova_shell {
             assert!(has(&hz, "fx"), "Effect controls did not list the applied effect");
             click(&mut hz, "More");
             click(&mut hz, "Text controls");
+            hz.run_steps(3);
             assert_eq!(EDIT_TAB.load(Ordering::Relaxed), 2, "Text controls did not open");
             shot(&mut hz, &format!("{tag}-edit-text"));
         }
@@ -5013,6 +5014,10 @@ mod nova_shell {
                     json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 120}),
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
+                }
+                if let Ok(v) = session.execute("layer.tree", json!({"layer": lid})) {
+                    let text = v.to_string();
+                    eprintln!("mockup fixture: shape tree = {}", &text[..text.len().min(1400)]);
                 }
                 // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
                 for (path, v) in [
