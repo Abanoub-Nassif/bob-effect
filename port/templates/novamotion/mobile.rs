@@ -5301,9 +5301,9 @@ mod nova_shell {
             for (name, pos, scale) in [
                 // The ellipse is built at its own size, so the sheet reads Scale 100% - 100%.
                 // Measured off r7-01: the drawing's ring is 312px across with a 180px hole where the
-                // rendered ring measured 325px across with a 150px hole against the drawing's 320 and 185,
-                // so the ellipse keeps the outer at 649 and the stroke narrows to 144 for the hole. The
-                // sheet reads Scale 100% in both drawings, so this is geometry, not a layer scale.
+                // measured on the centre column: the drawing's ring runs 160-459 px (300 across) with a 186 px
+                // hole, ours 155-466 (312) with 190, so the ellipse comes down to 624 and the stroke to 135.
+                // The sheet reads Scale 100% in both drawings, so this is geometry, not a layer scale.
                 (shape_name, [960.0_f64, 540.0, 0.0], [100.0_f64, 100.0, 100.0]),
                 // Measured off r7-01: at size 121 / tracking 71 our run is 192 px where the drawing's
                 // is 323, so the glyphs are widened on X alone (168%) instead of opening the tracking.
@@ -5401,7 +5401,7 @@ mod nova_shell {
                 // no fill, a radial gradient stroke wide enough to read as a ring.
                 if let Err(e) = session.execute(
                     "shape.fillStroke",
-                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 144.0}),
+                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 135.0}),
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
@@ -5411,7 +5411,7 @@ mod nova_shell {
                 }
                 // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
                 for (path, v) in [
-                    ("contents/group/contents/ellipse/size", json!([649.0, 649.0])),
+                    ("contents/group/contents/ellipse/size", json!([624.0, 624.0])),
                     (
                         "contents/group/contents/gstroke/colors",
                         json!({"colors": [
