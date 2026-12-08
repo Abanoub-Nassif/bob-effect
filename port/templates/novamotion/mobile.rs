@@ -1427,10 +1427,14 @@ fn panel(app: &mut EffectcraftApp, ui: &mut Ui, kind: PanelKind, r: Rect) {
     if r.width() < 8.0 || r.height() < 8.0 {
         return;
     }
-    // The picture fills its frame: fit to the frame, never capped at one device pixel per comp
-    // pixel (that cap is what left the picture at 80% on a 1.25x screen), centred, and with none
+    // The picture fills its frame: set the magnification to the exact fit for this rectangle
+    // (the engine's own fit can be capped at one device pixel per comp pixel), centred, with none
     // of the desktop viewer's rulers or transparency checker.
-    app.ui.viewer.zoom = None;
+    let dims = app.session.active_comp().map(|c| (c.width as f32, c.height as f32));
+    app.ui.viewer.zoom = match dims {
+        Some((cw, ch)) if cw > 1.0 && ch > 1.0 => Some((r.width() / cw).min(r.height() / ch).max(0.01)),
+        _ => None,
+    };
     app.ui.viewer.fit_up_to_100 = false;
     app.ui.viewer.pan = [0.0, 0.0];
     app.ui.viewer.rulers = false;
