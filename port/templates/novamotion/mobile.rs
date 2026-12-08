@@ -785,14 +785,18 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ("More", Ic::More, P_MORE, 255, ""),
     ];
     let list = Rect::from_min_max(pos2(r.min.x, r.min.y + 46.0), r.max);
+    // All eleven rows fit the dock's own height, as they do in the drawing: the pitch follows the
+    // room rather than a fixed 33dp that pushes the last rows off the bottom.
+    let pitch = (list.height() / rows.len() as f32).clamp(22.0, 33.0);
+    let row_h = (pitch - 3.0).max(19.0);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("nova-dock-index"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
         let w = ui.available_width();
         for (label, ic, pg, tab, cat) in rows {
-            let (rowr, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-            ui.add_space(3.0);
-            let rr = Rect::from_min_size(pos2(rowr.min.x + 6.0, rowr.min.y), vec2((w - 12.0).max(20.0), 30.0));
+            let (rowr, _) = ui.allocate_exact_size(vec2(w, row_h), Sense::hover());
+            ui.add_space(pitch - row_h);
+            let rr = Rect::from_min_size(pos2(rowr.min.x + 6.0, rowr.min.y), vec2((w - 12.0).max(20.0), row_h));
             let on = PAGE.load(Ordering::Relaxed) == pg && (tab == 255 || EDIT_TAB.load(Ordering::Relaxed) == tab);
             let resp = ui.interact(rr, egui::Id::new(("nova-dockrow", label)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
@@ -4931,11 +4935,11 @@ mod nova_shell {
         for (w, h, tag) in [(900.0_f32, 420.0_f32, "match-landscape"), (390.0, 844.0, "match-portrait")] {
             let mut session = effectcraft_engine::Session::default();
             session
-                .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "name": "Beach promo"}))
+                .execute("comp.new", json!({"width": 1920, "height": 1080, "duration": 12.4, "name": "Beach promo", "background": "#0a0c11"}))
                 .expect("comp.new");
             // Bottom of the stack first, so the layer order matches the drawing.
             let steps: [(&str, serde_json::Value); 4] = [
-                ("layer.newSolid", json!({"color": "#2a5bd7", "width": 1920, "height": 1080, "name": "Footage A"})),
+                ("layer.newSolid", json!({"color": "#0d1117", "width": 1920, "height": 1080, "name": "Footage A"})),
                 ("layer.newLight", json!({"name": "Light 1"})),
                 ("layer.newText", json!({"text": "MOTION", "name": "TITLE", "size": 96})),
                 ("layer.newShape", json!({"kind": "ellipse", "name": "Shape 1"})),
@@ -5005,7 +5009,7 @@ mod nova_shell {
                 // no fill, a radial gradient stroke wide enough to read as a ring.
                 if let Err(e) = session.execute(
                     "shape.fillStroke",
-                    json!({"layers": [lid], "fillType": "none", "strokeType": "radial", "strokeWidth": 120}),
+                    json!({"layers": [lid], "fillType": "none", "strokeType": "linear", "strokeWidth": 120}),
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
