@@ -222,7 +222,7 @@ enum Ic {
     Preview, Layers, Edit, Effects, Media, More, Undo, Redo, Plus, Cube, Text, Solid, Null, Footage, Comp,
     Save, Open, New, Export, Settings, Updates, About, Camera, Light, Adjust, Shape,
     Back, Lock, Cursor, Hand, Zoom, Orbit, Cut, Copy, Trash, Expand, Eye, EyeOff, Diamond, Chevron, Grid,
-    Target, Bracket, Clock,
+    Target, Bracket, Clock, DotLine, Beam, Wave,
 }
 
 /// Small line icons drawn with the painter, so the shell needs no icon font or image files.
@@ -259,6 +259,23 @@ fn draw_icon(ui: &Ui, ic: Ic, c: egui::Pos2, s: f32, col: Color32) {
             pt.circle_stroke(c, u * 0.88, st);
             pt.line_segment([at(0.0, 0.0), at(0.0, -0.55)], st);
             pt.line_segment([at(0.0, 0.0), at(0.45, 0.1)], st);
+        }
+        // The drawing's keyframe mark: a key ring with the property line running off it.
+        Ic::DotLine => {
+            pt.circle_stroke(at(-0.55, 0.0), u * 0.3, st);
+            pt.line_segment([at(-0.2, 0.0), at(0.9, 0.0)], st);
+        }
+        // The drawing's text mark: an I-beam.
+        Ic::Beam => {
+            pt.line_segment([at(0.0, -0.85), at(0.0, 0.85)], st);
+            pt.line_segment([at(-0.5, -0.85), at(0.5, -0.85)], st);
+            pt.line_segment([at(-0.5, 0.85), at(0.5, 0.85)], st);
+        }
+        // The drawing's audio mark: a level meter.
+        Ic::Wave => {
+            for (x, h) in [(-0.6_f32, 0.35_f32), (-0.2, 0.8), (0.2, 0.5), (0.6, 0.85)] {
+                pt.line_segment([at(x, -h), at(x, h)], st);
+            }
         }
         Ic::Edit => {
             for (y, k) in [(-0.6_f32, -0.3_f32), (0.0, 0.4), (0.6, -0.1)] {
@@ -794,14 +811,14 @@ fn dock_list(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let meta_size = T_LABEL - 1.0;
     ui.painter().text(pos2(r.min.x + 12.0, r.min.y + 45.0), Align2::LEFT_TOP, fit_text(&meta, r.width() - 20.0, meta_size), font(meta_size), p.dim);
     let rows: [(&str, Ic, u8, u8, &str); 11] = [
-        ("Transform", Ic::Target, P_EDIT, 0, ""),
-        ("Keyframes", Ic::Diamond, P_EDIT, 0, ""),
-        ("Effects", Ic::Effects, P_EFFECTS, 255, ""),
+        ("Transform", Ic::Edit, P_EDIT, 0, ""),
+        ("Keyframes", Ic::DotLine, P_EDIT, 0, ""),
+        ("Effects", Ic::Beam, P_EFFECTS, 255, ""),
         ("Mask", Ic::Bracket, P_EDIT, 0, ""),
         ("Text", Ic::Text, P_EDIT, 2, ""),
         ("Blend & matte", Ic::Layers, P_EDIT, 0, ""),
         ("Colour", Ic::Adjust, P_EFFECTS, 255, "Color Correction"),
-        ("Audio", Ic::Light, P_EFFECTS, 255, "Audio"),
+        ("Audio", Ic::Wave, P_EFFECTS, 255, "Audio"),
         ("Speed", Ic::Clock, P_EFFECTS, 255, "Time"),
         ("3D", Ic::Cube, P_EDIT, 0, ""),
         ("More", Ic::More, P_MORE, 255, ""),
