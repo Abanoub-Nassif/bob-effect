@@ -168,6 +168,9 @@ const LAYERCOL_P: f32 = 104.0;
 const LAYERCOL_T: f32 = 190.0;
 const TL_H: f32 = 150.0;
 const TL_H_TABLET: f32 = 214.0;
+const RAIL_T: f32 = 52.0;
+const FRAME_T_W: f32 = 600.0;
+const FRAME_T_H: f32 = 338.0;
 const TL_ROW: f32 = 28.0;
 const TL_ROW_VERT: f32 = 48.0;
 const TL_RULER: f32 = 26.0;
@@ -1179,36 +1182,36 @@ fn vertical_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     timeline_block(app, ui, Rect::from_min_max(pos2(left.min.x + 100.0, left.min.y), left.max), p, true);
 }
 
-/// Tablet: layers, preview, inspector, and a tall timeline with the keyframe lane.
+/// Tablet: the view rail at the left, the frame with its transport in the middle, the tool rail
+/// and the property column at the right, and the timeline running the full width under them.
 fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal) {
-    let tl_h = (body.height() * 0.34).round().clamp(200.0, 380.0);
-    let main = Rect::from_min_size(body.min, vec2(body.width(), (body.height() - tl_h).max(160.0)));
-    let tl = Rect::from_min_max(pos2(body.min.x, main.max.y), body.max);
-    let left_w = (body.width() * 0.238).clamp(240.0, 320.0);
-    let right_w = (body.width() * 0.203).clamp(230.0, 300.0);
-    let left = Rect::from_min_size(main.min, vec2(left_w, main.height()));
-    let right = Rect::from_min_max(pos2(main.max.x - right_w, main.min.y), main.max);
-    let center = Rect::from_min_max(pos2(left.max.x, main.min.y), pos2(right.min.x, main.max.y));
-    layers_column(app, ui, left, p, TL_RULER + TL_GAP, TL_ROW);
-    tablet_panel(app, ui, right, page, p);
-    let viewer = panels::viewers::active_panel(app);
-    let area = Rect::from_min_max(pos2(center.min.x + 8.0, center.min.y + 8.0), pos2(center.max.x - 8.0, center.max.y - 76.0));
+    let tl_h = TL_H_TABLET.min((body.height() * 0.42).max(150.0));
+    let band = Rect::from_min_max(pos2(body.min.x, body.max.y - tl_h), body.max);
+    let mid = Rect::from_min_max(body.min, pos2(body.max.x, band.min.y));
+    let view = Rect::from_min_size(mid.min, vec2(RAIL_T, mid.height()));
+    view_rail(app, ui, view, p);
+    let right_w = RAIL_W + DOCK_W_TABLET;
+    let rail = Rect::from_min_max(pos2(body.max.x - right_w, mid.min.y), pos2(body.max.x - DOCK_W_TABLET, mid.max.y));
+    tool_rail(app, ui, rail, p);
+    tablet_panel(app, ui, Rect::from_min_max(pos2(body.max.x - DOCK_W_TABLET, mid.min.y), mid.max), page, p);
+    let stage = Rect::from_min_max(pos2(view.max.x, mid.min.y), pos2(rail.min.x, mid.max.y));
     let ratio = comp_ratio(app);
-    let room = (area.height() - TRANSPORT_H - 6.0).max(60.0);
-    let mut fh = room.min(area.height());
-    let mut fw = (fh * ratio).min(area.width().max(80.0));
+    let pad = 14.0;
+    let transport_h = 38.0;
+    let room = (stage.height() - pad * 2.0 - transport_h - 6.0).max(60.0);
+    let mut fh = FRAME_T_H.min(room);
+    let mut fw = (fh * ratio).min(FRAME_T_W).min((stage.width() - pad * 2.0).max(80.0));
     fh = (fw / ratio).max(18.0);
     fw = fh * ratio;
-    let preview = Rect::from_min_size(pos2(area.center().x - fw * 0.5, area.min.y + 2.0), vec2(fw, fh));
-    panel(app, ui, viewer, preview);
+    let frame = Rect::from_min_size(pos2(stage.center().x - fw * 0.5, stage.min.y + pad), vec2(fw, fh));
+    let viewer = panels::viewers::active_panel(app);
+    panel(app, ui, viewer, frame);
     if GRID.load(Ordering::Relaxed) == 1 {
-        draw_guides(ui, preview);
+        draw_guides(ui, frame);
     }
-    play_row(app, ui, Rect::from_min_size(pos2(preview.min.x, preview.max.y + 6.0), vec2(preview.width(), TRANSPORT_H)), p, true);
-    let pill = Rect::from_center_size(pos2(center.center().x, center.max.y - 34.0), vec2((center.width() - 24.0).min(420.0), 56.0));
-    ui.painter().rect_filled(pill, 28.0, p.card);
-    tool_row(app, ui, pill, p);
-    timeline_block(app, ui, tl, p, true);
+    play_row(app, ui, Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), transport_h)), p, true);
+    layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_T, band.max.y)), p, TL_RULER + TL_GAP, TL_ROW);
+    touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_T, band.min.y), band.max), p, true);
 }
 
 /// The tablet's right column: the layer inspector, or the open page, in the dock beside the
