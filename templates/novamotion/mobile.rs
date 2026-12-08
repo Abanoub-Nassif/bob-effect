@@ -3444,8 +3444,10 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                 }
             }
 
-            // The right column: drafts, or the templates you can start from.
-            let hdr = Rect::from_min_size(pos2(rx, rowr.min.y), vec2(right_w, 36.0));
+            // The right column: drafts, or the templates you can start from. On a phone it
+            // stacks under the left column; side by side, it starts at the same top edge.
+            let ry = if wide { rowr.min.y } else { rowr.min.y + left_h + 14.0 };
+            let hdr = Rect::from_min_size(pos2(rx, ry), vec2(right_w, 36.0));
             let title = if tpl_view { "Templates" } else { "Drafts" };
             ui.painter().text(pos2(hdr.min.x, hdr.center().y), Align2::LEFT_CENTER, title, font(15.0), p.text);
             let sub = if tpl_view {
@@ -3478,7 +3480,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                     }
                 }
             }
-            let mut gy = rowr.min.y + 36.0;
+            let mut gy = ry + 36.0;
             if tpl_view {
                 for (i, t) in templates.iter().enumerate() {
                     let cr = Rect::from_min_size(
@@ -3975,7 +3977,9 @@ mod nova_shell {
             if done(h.state()) {
                 return;
             }
-            let at = panel_point(h).unwrap_or(pos2(at.x, at.y.clamp(120.0, 700.0)));
+            // Wheel over the row itself, clamped into the page body: a wheel over the sheet
+            // header scrolls nothing, so the row would never come into reach.
+            let at = pos2(at.x, at.y.clamp(120.0, 700.0));
             scroll(h, at, -70.0, 2);
             h.run_steps(8);
         }
@@ -4071,7 +4075,9 @@ mod nova_shell {
                 return;
             }
             let dy = if cy > band.1 { -40.0 } else { 40.0 };
-            let at = panel_point(h).unwrap_or(pos2(cx, cy.clamp(120.0, 700.0)));
+            // Wheel over the middle of the band: that point is inside the page body, and a
+            // wheel over the sheet header or the chips above it scrolls nothing.
+            let at = pos2(cx, (band.0 + band.1) * 0.5);
             scroll(h, at, dy, 2);
             h.run_steps(20);
         }
@@ -4494,7 +4500,9 @@ mod nova_shell {
         shot(&mut hz, "phone-portrait-3d-layer-off");
         assert!(has(&hz, "3D layer: Off"), "the Properties panel has no 3D switch");
         // The 3D card sits under the transform rows, at the bottom of a scrolling panel.
-        into_view(&mut hz, "nova:3D layer: Off", (200.0, 620.0));
+        let tab = { hz.get_by_label("nova:Layer").rect() };
+        let band = (tab.max.y + 6.0, 892.0 - 112.0);
+        into_view(&mut hz, "nova:3D layer: Off", band);
         let is_3d = |a: &EffectcraftApp| a.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
         click_until(&mut hz, "3D layer: Off", is_3d);
         assert!(is_3d(hz.state()), "the 3D switch did not make the layer 3D; status {:?}", hz.state().ui.status);
@@ -4511,8 +4519,6 @@ mod nova_shell {
         fn scalar_of(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, lid: u64, path: &str) -> f64 {
             hz.state_mut().session.execute("prop.get", json!({"layer": lid, "path": path})).ok().and_then(|v| v.get("value").and_then(|x| x.as_f64())).unwrap_or(0.0)
         }
-        let tab = { hz.get_by_label("nova:Layer").rect() };
-        let band = (tab.max.y + 6.0, 892.0 - 112.0);
         let z0 = z_of(&mut hz, lid);
         into_view(&mut hz, "nova:Slider: Z depth", band);
         let zr = { hz.get_by_label("nova:Slider: Z depth").rect() };
