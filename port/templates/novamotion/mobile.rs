@@ -4498,6 +4498,9 @@ mod nova_shell {
             shot(&mut hz, &format!("{tag}-edit-fx"));
             assert!(has(&hz, "fx"), "Effect controls did not list the applied effect");
             click(&mut hz, "More");
+            // The More sheet lays itself out without the tool row, so the rows move in the frame
+            // the page switches: let that frame finish before the row is tapped.
+            hz.run_steps(2);
             click(&mut hz, "Text controls");
             hz.run_steps(3);
             if EDIT_TAB.load(Ordering::Relaxed) != 2 {
