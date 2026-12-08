@@ -2478,8 +2478,8 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, rect.center().y - 12.0), vec2(76.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
-            ui.painter().rect_filled(pill.expand(1.0), 13.0, p.line);
-            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.card.gamma_multiply(1.4) } else { p.card });
+            // The drawing's pills are filled, a step lighter than the card, not outlined.
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.line.gamma_multiply(1.25) } else { p.line });
             ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
             if resp.dragged() {
                 let step = ((hi - lo) / 200.0).max(0.0001);
@@ -2498,8 +2498,8 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let pill = Rect::from_min_size(pos2(rect.max.x - 96.0, rect.center().y - 12.0), vec2(88.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
-            ui.painter().rect_filled(pill.expand(1.0), 13.0, p.line);
-            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.card.gamma_multiply(1.4) } else { p.card });
+            // The drawing's pills are filled, a step lighter than the card, not outlined.
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.line.gamma_multiply(1.25) } else { p.line });
             ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
             if resp.dragged() {
                 let d = resp.drag_delta();
@@ -2517,7 +2517,9 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         }
         if scale.len() >= 2 {
             let (sx, sy, sz) = (scale[0], scale[1], scale.get(2).copied().unwrap_or(100.0));
-            if let Some((nx, ny)) = row2(ui, "s", "Scale", format!("{sx:.0}% · {sy:.0}%"), sx, sy, 0.0, 400.0, 0.0, 400.0) {
+            // The drawing writes one number when the two axes agree.
+            let shown = if (sx - sy).abs() < 0.5 { format!("{sx:.0}%") } else { format!("{sx:.0}% · {sy:.0}%") };
+            if let Some((nx, ny)) = row2(ui, "s", "Scale", shown, sx, sy, 0.0, 400.0, 0.0, 400.0) {
                 edits.push(("transform/scale", json!([nx, ny, sz])));
             }
         }
@@ -2530,22 +2532,6 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             && let Some(no) = row(ui, "op", "Opacity", format!("{o:.0}%"), o, 0.0, 100.0)
         {
             edits.push(("transform/opacity", json!(no)));
-        }
-        // The Timeline's switch columns (Solo, Lock, Shy, Motion blur, Adjustment, Guide).
-        let sw_names = ["Solo", "Lock", "Shy", "Motion blur", "Adjustment", "Guide"];
-        let sw_keys = ["solo", "lock", "shy", "motionBlur", "adjustment", "guide"];
-        for line in [vec![0usize, 1, 2], vec![3usize, 4, 5]] {
-            let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
-            ui.add_space(4.0);
-            let mut x = rr.min.x;
-            for &i in &line {
-                let pw = pill_w(sw_names[i]);
-                let pr = Rect::from_min_size(pos2(x, rr.min.y), vec2(pw, 48.0));
-                if tap(ui, &format!("sw{}", sw_keys[i]), pr, sw_names[i], sw_vals[i], p, 12.5) {
-                    switch_toggle = Some((sw_keys[i], !sw_vals[i]));
-                }
-                x += pw + 6.0;
-            }
         }
         {
             let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
