@@ -175,7 +175,9 @@ const DOCK_W_VERT: f32 = 236.0;
 const LAYERCOL_L: f32 = 124.0;
 const LAYERCOL_P: f32 = 104.0;
 const LAYERCOL_T: f32 = 190.0;
-const TL_H: f32 = 150.0;
+// Measured off r7-02: the portrait band runs from y=573 to the sheet's top at 976, 201.5dp, with
+// the play row inside it. 150dp left the sheet's top 19dp high and the band 32dp short.
+const TL_H: f32 = 201.5;
 /// The landscape timeline: three whole 28px rows under the ruler and nothing left over.
 /// The drawing's landscape band is 326px tall at 2 px/dp, which is 163dp; ours was 118dp, so the
 /// band came up 98px short and the preview above it took the difference.
@@ -1232,11 +1234,10 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     if GRID.load(Ordering::Relaxed) == 1 {
         draw_guides(ui, frame);
     }
-    // The transport reads from the card's own left edge: play at 13, the time from 56, and
-    // fullscreen at the card's right edge.
-    let transport = Rect::from_min_size(pos2(card.min.x + 11.0, card.max.y + 6.0), vec2(card.width() - 11.0, TRANSPORT_P));
-    play_row(app, ui, transport, p);
-    let tl_top = transport.max.y + 8.0;
+    // Measured off r7-02: the drawing's band starts at y=573 (286.5dp), 29.5dp under the card's
+    // foot, and runs to the sheet's top at 976 (488dp). So it is 201.5dp tall and its play row is
+    // the band's first row, inside it, the way the landscape band has it.
+    let tl_top = card.max.y + 29.5;
     // Closed, the sheet is only its 48dp strip: the band takes the rest of the window instead of
     // leaving a dead block between the timeline and the strip.
     let tl_bot = if open {
@@ -1245,11 +1246,16 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
         (body.max.y - strip_h).max(tl_top + 60.0)
     };
     let band = Rect::from_min_max(pos2(body.min.x, tl_top), pos2(body.max.x, tl_bot));
+    // The transport reads from the band's own left edge: play at 13, the time from 56, and
+    // fullscreen at the band's right edge.
+    let transport = Rect::from_min_size(pos2(band.min.x + 11.0, band.min.y), vec2(band.width() - 11.0, TRANSPORT_P));
+    play_row(app, ui, transport, p);
+    let tracks = Rect::from_min_max(pos2(band.min.x, band.min.y + TRANSPORT_P), band.max);
     let rows_top = TL_RULER + TL_GAP;
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
-    layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_P, band.max.y)), p, rows_top, row_h, stride);
-    touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_P, band.min.y), band.max), p, row_h, stride);
+    let (row_h, stride) = tl_metrics(tracks.height(), n, TL_ROW);
+    layers_column(app, ui, Rect::from_min_max(tracks.min, pos2(tracks.min.x + LAYERCOL_P, tracks.max.y)), p, rows_top, row_h, stride);
+    touch_timeline(app, ui, Rect::from_min_max(pos2(tracks.min.x + LAYERCOL_P, tracks.min.y), tracks.max), p, row_h, stride);
     let sheet = Rect::from_min_max(pos2(body.min.x, band.max.y), body.max);
     portrait_sheet(app, ui, sheet, page, p);
 }
