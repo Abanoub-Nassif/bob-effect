@@ -1,0 +1,142 @@
+name: Build APK
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: release or debug
+        default: release
+        type: choice
+        options: [release, debug]
+      abis:
+        description: arm64 only, or both (arm64 + 32-bit armv7)
+        default: arm64
+        type: choice
+        options: [arm64, both]
+      source:
+        description: upstream source (stable tag or main)
+        default: stable
+        type: choice
+        options: [stable, main]
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MODE: ${{ inputs.mode }}
+      ABIS: ${{ inputs.abis }}
+      # The build scripts read NOVA_ABIS; without it every build silently produced arm64 only,
+      # which would not install on the user's 32-bit phone.
+      NOVA_ABIS: ${{ inputs.abis }}
+      SOURCE: ${{ inputs.source }}
+      # Pinned third-party sources: a release builds from the exact bytes that were reviewed.
+      NOVA_UPSTREAM_SHA: ${{ vars.NOVA_UPSTREAM_SHA }}
+      CRAFT_FONTS_SHA: ${{ vars.CRAFT_FONTS_SHA }}
+      CRAFT_I18N_SHA: ${{ vars.CRAFT_I18N_SHA }}
+      NOVA_SIGNER_SHA256: ${{ vars.NOVA_SIGNER_SHA256 }}
+      CI: 'true'
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force || true
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: '21' }
+      - name: Check the pinned sources
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in NOVA_UPSTREAM_SHA CRAFT_FONTS_SHA CRAFT_I18N_SHA; do
+            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            if [ "$MODE" = "release" ]; then
+              echo "A release builds from the pinned bytes that were reviewed; set these repository variables:$missing"
+              exit 1
+            fi
+            echo "::warning::debug build without pinned sources:$missing"
+          fi
+      - name: Python deps
+        run: pip install 'pillow==13.0.0'
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          rustc --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Only the cargo download cache is reused. The build tree is never restored: a release
+          # must be compiled from scratch, not from objects an earlier run left behind.
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      # The Build step runs upstream and third-party code (cargo build scripts, Gradle). It never
+      # sees the release keystore: the signing key only exists inside the Sign step below.
+      - name: Build
+        env:
+          # The finished APK is re-signed with the pinned release key in the Sign step below, which
+          # verifies the pinned SHA-256 on the file it uploads.
+          NOVA_SIGNER_RESIGNED_LATER: '1'
+        run: |
+          mkdir -p keys
+          if [ "$MODE" = "debug" ]; then S=build-debug.sh; else S=build.sh; fi
+          bash "$S" -effectcraft "-$SOURCE" -appname="Bob Effect" -packagename=com.bobeffect.app -appicon="$PWD/assets/novamotion/icon.png"
+      - name: Sign the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "${KEYSTORE_BASE64:-}" ] || { echo "KEYSTORE_BASE64 is not set"; exit 1; }
+          [ -n "${KEYSTORE_PASSWORD:-}" ] || { echo "KEYSTORE_PASSWORD is not set"; exit 1; }
+          apksigner_bin=""
+          for base in "${ANDROID_HOME:-}" "$HOME/Android/Sdk" "$HOME/android-sdk" /usr/local/lib/android/sdk; do
+            [ -n "$base" ] || continue
+            found="$(ls "$base"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1 || true)"
+            [ -n "$found" ] && apksigner_bin="$found"
+          done
+          [ -n "$apksigner_bin" ] || { echo "apksigner was not found in any Android SDK build-tools"; exit 1; }
+          ks="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
+          chmod 600 "$ks"
+          mapfile -t apks < <(ls output/*.apk 2>/dev/null || true)
+          [ "${#apks[@]}" = "1" ] || { echo "expected exactly one APK in output/, found ${#apks[@]}"; ls -la output; exit 1; }
+          apk="${apks[0]}"
+          ver="$(basename "$apk" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]' | head -n1)"
+          [ -n "$ver" ] || { echo "could not read the version from $(basename "$apk")"; exit 1; }
+          out="output/BobEffect-$ver.apk"
+          "$apksigner_bin" sign --ks "$ks" --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEYSTORE_PASSWORD" \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --ks-key-alias novamotion --out "$out" "$apk"
+          rm -f "$apk"
+          "$apksigner_bin" verify --print-certs "$out" | tee /tmp/certs.txt
+          got="$(grep -Eo 'SHA-256 digest: [0-9a-fA-F]+' /tmp/certs.txt | head -n1 | awk '{print $3}' | tr 'A-F' 'a-f')"
+          [ -n "$got" ] || { echo "could not read the signer digest"; exit 1; }
+          want="$(printf '%s' "${NOVA_SIGNER_SHA256:-}" | tr 'A-F' 'a-f' | tr -d ' :')"
+          [ -n "$want" ] || { echo "NOVA_SIGNER_SHA256 is not set, so the signer cannot be pinned"; exit 1; }
+          [ "$got" = "$want" ] || { echo "signed by $got, expected the pinned $want"; exit 1; }
+          echo "Signed by the pinned certificate: $got"
+          # One signer, one APK: the artifact uploaded below is exactly the file verified above.
+          "$apksigner_bin" verify --verbose "$out" > /tmp/verify.txt || { echo "apksigner verify failed on the signed APK"; cat /tmp/verify.txt; exit 1; }
+          signers="$(grep -Eo 'certificate DN: .*' /tmp/certs.txt | sort -u | wc -l)"
+          [ "$signers" = "1" ] || { echo "expected exactly one signing certificate, found $signers"; cat /tmp/certs.txt; exit 1; }
+          [ "$(ls output/*.apk | wc -l)" = "1" ] || { echo "output/ holds more than the signed APK"; ls -la output; exit 1; }
+          rm -f "$ks"
+          ls -la output
+      # The signed APK stays on the runner: it is built and verified above, and publishing it is
+      # a deliberate step, not something every run does. A public repo's artifacts are open to
+      # everyone, so an uploaded APK would publish every build.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: logs
+          path: logs/

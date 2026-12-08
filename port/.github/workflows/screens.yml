@@ -1,0 +1,62 @@
+name: Screens and tests
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libxcb1-dev pkg-config
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Upstream source (same tag the builder uses)
+        run: |
+          TAG=$(git ls-remote --tags --sort=-v:refname https://github.com/storytold/effectcraft 'v*' | awk '{print $2}' | sed 's|refs/tags/||' | grep -v '\^{}' | grep -vi 'rc\|beta\|alpha\|nightly' | head -1)
+          echo "tag $TAG"
+          git clone --depth 1 --branch "$TAG" https://github.com/storytold/effectcraft ec
+          python3 lib/novamotion.py "$PWD" "$PWD/ec" effectcraft
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ec/target
+          key: screens-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: screens-${{ runner.os }}-
+      - name: Test shell and take screenshots
+        working-directory: ec
+        env:
+          NOVA_SHOTS: ${{ github.workspace }}/shots
+          WGPU_BACKEND: vulkan
+        run: cargo test -p effectcraft-ui-egui --lib nova_shell -- --test-threads=1 --nocapture
+      # The screens go to a branch, not an artifact: artifact storage is shared with the
+      # account's other repos and its quota is full, which would also fail a green run.
+      - name: Keep the screenshots on the shots branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd "${{ github.workspace }}/shots" || exit 0
+          rm -rf .git
+          git init -q -b shots
+          git config user.name "screens"
+          git config user.email "screens@users.noreply.github.com"
+          git add -A
+          git -c commit.gpgsign=false commit -q -m "screens ${{ github.sha }} run ${{ github.run_id }}"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" shots
+
+      # Best effort only: the account's artifact quota is full, so this must not fail a green run.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: screens
+          path: shots/
