@@ -1419,7 +1419,9 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     // Short window: the band gives way to the transport instead of drawing up over the picture.
     let band_h = if focus { 0.0 } else { avail.min(TL_H_LAND).max(avail.min(64.0)) };
     if band_h > 0.0 {
-        let band = Rect::from_min_max(pos2(view.max.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
+        // The drawing runs the band from the left edge: the view rail sits above it, not beside it,
+        // so the layer column starts at x = 0 and the ruler at the column's own width.
+        let band = Rect::from_min_max(pos2(body.min.x, body.max.y - band_h), pos2(body.max.x - right_w, body.max.y));
         let rows_top = TL_RULER + TL_GAP;
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
@@ -1582,7 +1584,8 @@ fn layers_sheet(app: &mut EffectcraftApp, ui: &mut Ui, area: Rect, page: u8, p: 
     let stored = SHEET_H.load(Ordering::Relaxed) as f32;
     let h = (if stored > 0.0 { stored } else { base_h }).clamp(120.0, max_h);
     let sheet = Rect::from_min_max(pos2(area.min.x, area.max.y - h), area.max);
-    ui.painter().rect_filled(sheet, 18.0, p.bar);
+    // Measured off r7-02: the sheet behind the cards is the page colour, not the bar grey.
+    ui.painter().rect_filled(sheet, 18.0, p.bg);
     ui.painter().line_segment([pos2(sheet.min.x + 8.0, sheet.min.y), pos2(sheet.max.x - 8.0, sheet.min.y)], egui::Stroke::new(1.0, p.line));
     let grip = Rect::from_center_size(pos2(sheet.center().x, sheet.min.y + 12.0), vec2(140.0, 28.0));
     let g = ui.interact(grip, egui::Id::new(("nova", "sheet-grip")), Sense::click_and_drag());
