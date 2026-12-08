@@ -4979,10 +4979,17 @@ mod nova_shell {
                     .active_comp()
                     .and_then(|c| c.layers.iter().find(|l| l.name == name).map(|l| l.id.0))
                 {
-                    for (path, v) in [("transform/position", pos), ("transform/scale", scale), ("transform/rotation", 0.0)] {
+                    for (path, v) in [("transform/position", pos), ("transform/scale", scale)] {
                         if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
                             eprintln!("mockup fixture: {path} on {name} failed: {e}");
                         }
+                    }
+                    // The drawing's word reads upright: no rotation on either layer.
+                    if let Err(e) = session.execute(
+                        "prop.set",
+                        json!({"layer": lid, "path": "transform/rotation", "value": 0.0}),
+                    ) {
+                        eprintln!("mockup fixture: transform/rotation on {name} failed: {e}");
                     }
                 }
             }
