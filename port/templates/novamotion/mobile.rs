@@ -1213,7 +1213,11 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             // instead of drawing past it.
             let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("nova-sheet-body"));
             bui.set_clip_rect(body.intersect(ui.clip_rect()));
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut bui, |ui| {
+            // The drawing's sheet shows no scrollbar: the content still scrolls under the strip.
+            egui::ScrollArea::vertical()
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .auto_shrink([false, false])
+                .show(&mut bui, |ui| {
                 ui.set_width(body.width());
                 let r = Rect::from_min_size(ui.cursor().min, vec2(body.width(), body.height().max(260.0)));
                 page_body(app, ui, r, page, p);
@@ -2357,7 +2361,10 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let mut switch_toggle: Option<(&'static str, bool)> = None;
     let mut blend_next = false;
     let mut key_toggle: Option<&'static str> = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+    egui::ScrollArea::vertical()
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
         let w = ui.available_width();
         // Fixed ranges, so a drag does not chase the value it just wrote.
         // One row per property: a 32dp card at a 40dp pitch with the value in a 76x24 pill on the
