@@ -4441,6 +4441,8 @@ mod nova_shell {
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(n0), "{tag}: delete did not remove a layer; status {:?}", hz.state().ui.status);
         use crate::state::Tool;
         for (l, t) in [("Hand", Tool::Hand), ("Zoom", Tool::Zoom), ("Select", Tool::Selection)] {
+            // The tool modes live in the tool sheet in every layout now, behind the More-tools icon.
+            click(&mut hz, "More tools");
             click(&mut hz, &format!("Tool: {l}"));
             assert_eq!(hz.state().ui.tool, t, "tool {l}");
         }
@@ -4455,6 +4457,7 @@ mod nova_shell {
         click(&mut hz, "More tools");
         click(&mut hz, "Variant: Ellipse Tool");
         assert_eq!(hz.state().ui.tool, Tool::Ellipse, "shape variant");
+        click(&mut hz, "More tools");
         click(&mut hz, "Tool: Select");
         click(&mut hz, "Play");
         hz.run_steps(4);
