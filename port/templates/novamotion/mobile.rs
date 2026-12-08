@@ -1184,8 +1184,11 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             tool_row(app, ui, Rect::from_min_size(pos2(sheet.min.x + 6.0, top), vec2(sheet.width() - 12.0, 38.0)), p);
             top += 40.0;
         }
+        // The drawing's chips in its order. Keyframes and Mask borrow the Transform and Effects
+        // pages until their own pages exist; the inner Layer / Effect controls / Text tabs stay
+        // reachable inside those pages.
         let chips: [(&str, u8, u8); 5] =
-            [("Transform", P_EDIT, 0), ("Controls", P_EDIT, 1), ("Text", P_EDIT, 2), ("Effects", P_EFFECTS, 3), ("More", P_MORE, 4)];
+            [("Transform", P_EDIT, 0), ("Keyframes", P_EDIT, 0), ("Effects", P_EFFECTS, 3), ("Mask", P_EFFECTS, 3), ("More", P_MORE, 4)];
         let mut x = sheet.min.x + 12.0;
         for (label, pg, tab) in chips.into_iter().take(if tight { 0 } else { chips.len() }) {
             let cw = text_w(label, T_SMALL) + 22.0;
@@ -2376,6 +2379,26 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             }
             None
         };
+        // One card for a two-number property, the way the drawing has Position and Scale: drag
+        // sideways for the first number, up and down for the second, so both stay reachable.
+        let mut row2 = |ui: &mut Ui, id: &str, name: &str, shown: String, v1: f64, v2: f64, lo1: f64, hi1: f64, lo2: f64, hi2: f64| -> Option<(f64, f64)> {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
+            ui.add_space(8.0);
+            ui.painter().rect_filled(rect, 10.0, p.card);
+            ui.painter().text(pos2(rect.min.x + 16.0, rect.center().y), Align2::LEFT_CENTER, name, font(14.0), p.text);
+            let pill = Rect::from_min_size(pos2(rect.max.x - 96.0, rect.center().y - 12.0), vec2(88.0, 24.0));
+            let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { p.bar.gamma_multiply(1.4) } else { p.bar });
+            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.dim);
+            if resp.dragged() {
+                let d = resp.drag_delta();
+                let s1 = ((hi1 - lo1) / 200.0).max(0.0001);
+                let s2 = ((hi2 - lo2) / 200.0).max(0.0001);
+                return Some(((v1 + d.x as f64 * s1).clamp(lo1, hi1), (v2 - d.y as f64 * s2).clamp(lo2, hi2)));
+            }
+            None
+        };
         {
             let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
             ui.add_space(4.0);
@@ -2383,20 +2406,14 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         }
         if pos.len() >= 2 {
             let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
-            if let Some(nx) = row(ui, "px", "Position X", format!("{x:.0}"), x, 0.0, cw) {
-                edits.push(("transform/position", json!([nx, y, z])));
-            }
-            if let Some(ny) = row(ui, "py", "Position Y", format!("{y:.0}"), y, 0.0, ch) {
-                edits.push(("transform/position", json!([x, ny, z])));
+            if let Some((nx, ny)) = row2(ui, "p", "Position", format!("{x:.0} · {y:.0}"), x, y, 0.0, cw, 0.0, ch) {
+                edits.push(("transform/position", json!([nx, ny, z])));
             }
         }
         if scale.len() >= 2 {
             let (sx, sy, sz) = (scale[0], scale[1], scale.get(2).copied().unwrap_or(100.0));
-            if let Some(nx) = row(ui, "sx", "Scale X", format!("{sx:.0}%"), sx, 0.0, 400.0) {
-                edits.push(("transform/scale", json!([nx, sy, sz])));
-            }
-            if let Some(ny) = row(ui, "sy", "Scale Y", format!("{sy:.0}%"), sy, 0.0, 400.0) {
-                edits.push(("transform/scale", json!([sx, ny, sz])));
+            if let Some((nx, ny)) = row2(ui, "s", "Scale", format!("{sx:.0}% · {sy:.0}%"), sx, sy, 0.0, 400.0, 0.0, 400.0) {
+                edits.push(("transform/scale", json!([nx, ny, sz])));
             }
         }
         if let Some(&a) = rot.first()
