@@ -2720,7 +2720,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         {
             let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
             ui.add_space(6.0);
-            if state_row(ui, "blend", rr, "Blending mode", &blend, true, p) {
+            if state_row(ui, "blend", rr, "Blend mode", &blend, true, p) {
                 blend_next = true;
             }
         }
@@ -5067,16 +5067,16 @@ mod nova_shell {
         // blend row is looked for.
         click(&mut hz, "Properties");
         hz.run_steps(2);
-        if hz.query_by_label_contains("nova:Blending mode").is_none() {
+        if hz.query_by_label_contains("nova:Blend mode").is_none() {
             click(&mut hz, "Properties");
             hz.run_steps(2);
         }
         let blend0 = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.blend_mode.label())).unwrap_or("");
-        into_view_prefix(&mut hz, "nova:Blending mode", band);
-        hz.get_by_label_contains("nova:Blending mode").click();
+        into_view_prefix(&mut hz, "nova:Blend mode", band);
+        hz.get_by_label_contains("nova:Blend mode").click();
         hz.run_steps(3);
         let blend1 = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.blend_mode.label())).unwrap_or("");
-        assert_ne!(blend0, blend1, "the Blending mode row did not change the blend mode: {blend0}");
+        assert_ne!(blend0, blend1, "the Blend mode row did not change the blend mode: {blend0}");
         shot(&mut hz, "phone-properties-blend");
         into_view(&mut hz, "nova:Key Position", band);
         click(&mut hz, "Key Position");
@@ -5307,7 +5307,9 @@ mod nova_shell {
                 (shape_name, [960.0_f64, 540.0, 0.0], [100.0_f64, 100.0, 100.0]),
                 // Measured off r7-01: at size 121 / tracking 71 our run is 192 px where the drawing's
                 // is 323, so the glyphs are widened on X alone (168%) instead of opening the tracking.
-                ("TITLE", [960.0, 540.0, 0.0], [168.0, 100.0, 100.0]),
+                // Measured off r7-01: the drawing's word ink runs 285-334px, ours 278-328, so the layer
+                // drops 15 comp px (7 screen px at this scale) onto the drawing's baseline.
+                ("TITLE", [960.0, 555.0, 0.0], [168.0, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
                     .active_comp()
