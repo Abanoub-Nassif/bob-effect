@@ -4955,7 +4955,8 @@ mod nova_shell {
             }
             // The drawing's picture: the ring centred in the frame with MOTION across it.
             for (name, pos, scale) in [
-                ("Shape 1", [960.0_f64, 540.0, 0.0], [210.0_f64, 210.0, 100.0]),
+                // The ellipse is built at its own size, so the sheet reads Scale 100% - 100%.
+                ("Shape 1", [960.0_f64, 540.0, 0.0], [100.0_f64, 100.0, 100.0]),
                 ("TITLE", [960.0, 540.0, 0.0], [100.0, 100.0, 100.0]),
             ] {
                 if let Some(lid) = session
@@ -5013,11 +5014,17 @@ mod nova_shell {
                 ) {
                     eprintln!("mockup fixture: shape.fillStroke failed: {e}");
                 }
-                // The gradient's stops are set with prop.set on the paint property; the log names
-                // the property so the fixture can address it instead of guessing.
-                if let Ok(v) = session.execute("prop.get", json!({"layer": lid, "path": "contents"})) {
-                    let text = v.to_string();
-                    eprintln!("mockup fixture: shape contents = {}", &text[..text.len().min(900)]);
+                // The drawing's band: a 420dp ellipse, and the teal-through-grey-to-orange stops.
+                for (path, v) in [
+                    ("contents/Ellipse Path 1/size", json!([420.0, 420.0])),
+                    (
+                        "contents/Gradient Stroke 1/colors",
+                        json!({"colors": [[0.0, [0.30, 0.72, 0.75, 1.0]], [0.5, [0.62, 0.64, 0.68, 1.0]], [1.0, [0.95, 0.55, 0.25, 1.0]]], "opacities": [[0.0, 1.0], [1.0, 1.0]]}),
+                    ),
+                ] {
+                    if let Err(e) = session.execute("prop.set", json!({"layer": lid, "path": path, "value": v})) {
+                        eprintln!("mockup fixture: {path} failed: {e}");
+                    }
                 }
             }
             let shape = session
