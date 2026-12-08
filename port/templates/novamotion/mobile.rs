@@ -1443,6 +1443,19 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     // therefore takes its measured 163dp first and the picture takes the remainder, rather than
     // the picture taking its settled size and the band living on what is left.
     let band_h = if focus { 0.0 } else { TL_H_LAND.min((body.height() - 60.0).max(64.0)) };
+    // The drawing's band is 163dp starting at y=514; ours measured 129dp starting at 582. The
+    // clamp above would only give 129 if body.height() were 189, which the caller's 360 guard
+    // rules out, so print the rect and the result once to see which number is real.
+    {
+        static BAND_LOG: AtomicU8 = AtomicU8::new(0);
+        if BAND_LOG.load(Ordering::Relaxed) < 2 {
+            BAND_LOG.fetch_add(1, Ordering::Relaxed);
+            eprintln!(
+                "band: body=({:.1},{:.1})-({:.1},{:.1}) h={:.1} band_h={:.1} focus={}",
+                body.min.x, body.min.y, body.max.x, body.max.y, body.height(), band_h, focus
+            );
+        }
+    }
     let room = (body.height() - band_h - if focus { TRANSPORT_H + 8.0 } else { 0.0 }).max(48.0);
     let mut fh = FRAME_H.min(room);
     let mut fw = (fh * ratio).min(FRAME_W).min((stage_w - 16.0).max(40.0));
