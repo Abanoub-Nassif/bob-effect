@@ -721,10 +721,10 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let playing = app.playback.playing;
     let now_s = app.session.time().seconds();
     let dur_s = app.session.active_comp().map(|c| c.duration.seconds()).unwrap_or(0.0);
-    // Measured off r7-01: the drawing's play circle is 68px where ours was 64, which at this
-    // render's scale is 38dp against our 36. The row rect hands in two more dp so the clamp
-    // does not keep it at 36.
-    let d = 40.0_f32.min(r.height() - 2.0).max(16.0);
+    // Measured off r7-02 at 2 px/dp: the drawing's play circle is 72px (36dp) and its timecode
+    // 91px of ink for "0:04.12" where 11dp gave us 77. r7-01's is smaller again, so the cap only
+    // binds where the row is tall enough for it.
+    let d = 36.0_f32.min(r.height() - 2.0).max(16.0);
     let play = Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d));
     eprintln!("mockup fixture: screen={:?} play row rect={:?} d={} circle={:?}", ui.max_rect(), r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
     let label = if playing { "Pause" } else { "Play" };
@@ -749,9 +749,10 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // Seconds only: the app carries no frame counter anywhere.
     let cur = clock(now_s);
     let total = format!("/ {}", clock(dur_s));
-    let tx = play.max.x + 8.0;
-    bold_text(ui, pos2(tx, r.center().y), Align2::LEFT_CENTER, &cur, T_BODY, p.text);
-    ui.painter().text(pos2(tx + text_w(&cur, T_BODY) + 4.0, r.center().y), Align2::LEFT_CENTER, &total, font(T_BODY), p.dim);
+    const TC: f32 = 13.0;
+    let tx = play.max.x + 11.0;
+    bold_text(ui, pos2(tx, r.center().y), Align2::LEFT_CENTER, &cur, TC, p.text);
+    ui.painter().text(pos2(tx + text_w(&cur, TC) + 4.0, r.center().y), Align2::LEFT_CENTER, &total, font(TC), p.dim);
     // The four-corner control sits alone on the frame's own right edge: the timeline's FIT
     // pill is the only fit control, so fullscreen has the corner to itself.
     let fs = Rect::from_center_size(pos2(r.max.x - 12.0, r.center().y), vec2(24.0, 24.0));
@@ -2488,7 +2489,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
                 continue;
             }
             let c = pos2(tx(t), y + row_h * 0.5);
-            let d = (row_h * 0.24).clamp(3.5, 6.0);
+            let d = (row_h * 0.18).clamp(3.0, 4.8);
             // Zoomed off r7-01: the drawing's keyframe is an unfilled diamond, a dark ring with the
             // bar showing through it, not the white solid we drew.
             clip.add(egui::Shape::closed_line(
