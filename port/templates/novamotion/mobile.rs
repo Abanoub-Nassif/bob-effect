@@ -2712,8 +2712,11 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
             ui.add_space(4.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
-            ui.painter().text(pos2(rect.min.x + 11.5, rect.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
-            let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, rect.center().y - 12.0), vec2(76.0, 24.0));
+            // The drawing's label ink is centred on the card; ours lands a pixel and a half high
+            // because the card's own top is a pixel high, so the content carries the difference.
+            let cy = rect.center().y + 0.75;
+            ui.painter().text(pos2(rect.min.x + 11.5, cy), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
+            let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, cy - 12.0), vec2(76.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled, a step lighter than the card, not outlined.
@@ -2734,8 +2737,9 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
             ui.add_space(4.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
-            ui.painter().text(pos2(rect.min.x + 11.5, rect.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
-            let pill = Rect::from_min_size(pos2(rect.max.x - 82.0, rect.center().y - 12.0), vec2(74.0, 24.0));
+            let cy = rect.center().y + 0.75;
+            ui.painter().text(pos2(rect.min.x + 11.5, cy), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
+            let pill = Rect::from_min_size(pos2(rect.max.x - 82.0, cy - 12.0), vec2(74.0, 24.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled, a step lighter than the card, not outlined.
