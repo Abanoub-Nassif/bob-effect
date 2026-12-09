@@ -759,6 +759,25 @@ fn log_text() -> String {
 /// home action lands: the app opens on home, not in whatever was last open.
 static BOOT_HOME: AtomicBool = AtomicBool::new(true);
 
+/// Preview quality: true draws a smaller frame while the preview is being dragged or cannot keep
+/// up, false always draws the full one. A phone's screen is small, so the full frame costs about
+/// what it costs on a desktop while the device has a fraction of the power.
+static PREVIEW_FAST: AtomicBool = AtomicBool::new(true);
+
+/// Put the engine's preview quality where [`PREVIEW_FAST`] says. The engine owns both switches
+/// (Fast Previews, and stepping the resolution down on a play that cannot keep up); the shell only
+/// picks them, so this is not a second renderer with its own idea of the frame.
+fn apply_preview_quality(app: &mut EffectcraftApp) {
+    let fast = PREVIEW_FAST.load(Ordering::Relaxed);
+    let cmd = if fast { "view.fastPreviews.fastDraft" } else { "view.fastPreviews.off" };
+    if let Err(e) = app.session.execute(cmd, json!({})) {
+        note(format!("{cmd}: {e}"));
+    }
+    app.session.prefs.previews.adaptive_playback = fast;
+    app.session.prefs_changed();
+    note(format!("preview quality: {}", if fast { "fast" } else { "full" }));
+}
+
 /// Draw the shell filling `full`.
 pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     // One lookup a frame: whether the heavy families are in the font set this pass.
@@ -789,6 +808,9 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     if BOOT_HOME.swap(false, Ordering::Relaxed) {
         app.ui.start_screen = true;
         PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        // A phone starts on the preview, not on a desktop's final quality: the frame is drawn at
+        // the size it is shown, and dragging or a play that cannot keep up asks for a smaller one.
+        apply_preview_quality(app);
     }
     let at_home = app.ui.start_screen && page < P_SETTINGS;
 
@@ -4555,6 +4577,15 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         if !touch_device() {
             ui.label("Desktop layout is the full EffectCraft workspace with docked panels. Use it with a keyboard and mouse.");
         }
+        // Performance: the preview is drawn at the size it is shown, so a phone-sized picture of a
+        // 640x360 comp is cheap; a full-quality drag or play on a weak device is not. Fast draws a
+        // smaller frame while a finger drags the preview and comes back to full when it rests.
+        let fast = PREVIEW_FAST.load(Ordering::Relaxed);
+        if let Some(v) = choice(ui, "Preview quality", &["Fast", "Full"], if fast { 0 } else { 1 }, p) {
+            PREVIEW_FAST.store(v == 0, Ordering::Relaxed);
+            apply_preview_quality(app);
+        }
+        ui.label("Fast drops the preview's resolution while you drag or while a play cannot keep up, and comes back to full when the preview is still. The export is never affected.");
         if cfg!(debug_assertions) {
             let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
             if tap(ui, "debuglog", rr, "Debug log", false, p, 13.0) {
@@ -6123,6 +6154,43 @@ mod nova_shell {
         eprintln!("debug log:\n{logged}");
         tap_log(&format!("[{0}] debug page shows {1} line(s)", "dev-720x1600", logged.lines().count()));
         shot(&mut hz, "dev-720x1600-debug-log");
+        LAYOUT.store(0, Ordering::Relaxed);
+    }
+
+    /// The preview asks the engine for a smaller frame while a finger drags it, and for the full
+    /// one when it is still: the number measured here is the scale the frame is rendered at, so the
+    /// pixels below are what the device actually renders, not a claim about it.
+    #[test]
+    fn preview_drops_resolution_while_dragging() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        TOUCH.store(true, Ordering::Relaxed);
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        BOOT_HOME.store(true, Ordering::Relaxed);
+        let mut hz = app(720.0, 1600.0);
+        hz.run_steps(4);
+        // A 640x360 comp in a 720x1600 window at density 2 is drawn about half size.
+        let zoom = 0.497;
+        let ppp = 2.0;
+        PREVIEW_FAST.store(true, Ordering::Relaxed);
+        apply_preview_quality(hz.state_mut());
+        assert_eq!(hz.state().session.state.viewer.fast_previews.id(), "fastDraft", "the shell did not switch Fast Previews on");
+        let still = hz.state().viewer_scale(zoom, ppp);
+        hz.state_mut().ui.viewer.interacting = true;
+        let drag = hz.state().viewer_scale(zoom, ppp);
+        hz.state_mut().ui.viewer.interacting = false;
+        let px = |s: f64| (640.0 * s) as i64 * (360.0 * s) as i64;
+        eprintln!("preview scale: still {still:.3} ({0} px), dragging {drag:.3} ({1} px)", px(still), px(drag));
+        tap_log(&format!("preview scale: still {still:.3} ({} px), dragging {drag:.3} ({} px)", px(still), px(drag)));
+        assert!(drag > 0.0 && drag < still * 0.55, "a drag renders at {drag:.3} against {still:.3} when still");
+        // Full quality keeps the still resolution through a drag.
+        PREVIEW_FAST.store(false, Ordering::Relaxed);
+        apply_preview_quality(hz.state_mut());
+        let still_full = hz.state().viewer_scale(zoom, ppp);
+        hz.state_mut().ui.viewer.interacting = true;
+        let drag_full = hz.state().viewer_scale(zoom, ppp);
+        hz.state_mut().ui.viewer.interacting = false;
+        assert!((drag_full - still_full).abs() < 1e-6, "Full renders a drag at {drag_full:.3} against {still_full:.3}");
+        PREVIEW_FAST.store(true, Ordering::Relaxed);
         LAYOUT.store(0, Ordering::Relaxed);
     }
 }
