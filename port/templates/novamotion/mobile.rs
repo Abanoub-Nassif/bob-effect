@@ -6027,6 +6027,14 @@ mod nova_shell {
                 if click_if(&mut hz, l) {
                     shot(&mut hz, &format!("{tag}-page-{}", l.to_lowercase()));
                     tap_log(&format!("[{tag}] page {l} opened"));
+                    // The TIMING rows sit under the transform rows: on the portrait sheet that is
+                    // a scroll away, so the render shows them instead of the fold.
+                    if l == "Properties" && tag == "dev-720x1600" {
+                        scroll(&mut hz, pos2(w * 0.5, h * 0.62), -220.0, 4);
+                        hz.run_steps(6);
+                        shot(&mut hz, &format!("{tag}-page-properties-timing"));
+                        tap_log(&format!("[{tag}] properties scrolled to the timing rows"));
+                    }
                 } else {
                     tap_log(&format!("[{tag}] no control labelled {l} at this size"));
                 }
