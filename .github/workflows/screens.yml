@@ -24,6 +24,8 @@ jobs:
           git clone --depth 1 --branch "$TAG" https://github.com/storytold/effectcraft ec
           python3 port/lib/novamotion.py "$PWD/port" "$PWD/ec" effectcraft
           python3 port/lib/upstream_patches.py "$PWD/ec" effectcraft "Bob Effect"
+          # The same version the builder stamps into the APK, so a render never shows a stale one.
+          python3 port/lib/cargo_patches.py set-workspace-version "$PWD/ec/Cargo.toml" "$(tr -d '[:space:]' < port/VERSION)"
       - uses: actions/cache@v4
         with:
           path: |

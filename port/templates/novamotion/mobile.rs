@@ -1356,7 +1356,7 @@ fn editor(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal, 
                 // A short landscape window cannot hold the rail, the stage and the dock side by
                 // side: the panel becomes the bottom sheet instead of covering the picture and the
                 // timeline.
-                if body.height() < 360.0 {
+                if body.height() < 280.0 {
                     portrait_shell(app, ui, body, page, p)
                 } else {
                     landscape_shell(app, ui, body, page, p)
@@ -1694,7 +1694,11 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     // the screen's bottom, so 43dp bar + 214dp picture + 163dp band is the whole 420dp. The band
     // therefore takes its measured 163dp first and the picture takes the remainder, rather than
     // the picture taking its settled size and the band living on what is left.
-    let band_h = if focus { 0.0 } else { TL_H_LAND.min((body.height() - 60.0).max(64.0)) };
+    // The band takes its measured 163dp only when the window can spare it. On a 360dp-tall phone
+    // that left the picture 130dp and the canvas came out a postage stamp, so the band is capped at
+    // 45% of the height and the picture always keeps the larger half.
+    let band_cap = (body.height() * 0.45).max(96.0);
+    let band_h = if focus { 0.0 } else { TL_H_LAND.min(band_cap).min((body.height() - 60.0).max(64.0)) };
     let room = (body.height() - band_h - if focus { TRANSPORT_H + 8.0 } else { 0.0 }).max(48.0);
     let mut fh = FRAME_H.min(room);
     let mut fw = (fh * ratio).min(FRAME_W).min((stage_w - 16.0).max(40.0));
