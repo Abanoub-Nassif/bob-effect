@@ -251,7 +251,9 @@ fn chip_tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size
     let fill = if on { p.accent } else if resp.hovered() || resp.is_pointer_button_down_on() { p.line } else { Color32::from_rgb(26, 29, 34) };
     ui.painter().rect_filled(r.shrink(2.0), 10.0, fill);
     let col = if on { Color32::WHITE } else { Color32::from_rgb(211, 218, 232) };
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(size), col);
+    // The drawing's chip labels are heavier than its body text: at 11.2dp the same run is 16px of
+    // ink there against 14 here, and the extra weight is what makes the pills read as filled.
+    bold_text(ui, r.center(), Align2::CENTER_CENTER, label, size, col);
     resp.clicked()
 }
 
@@ -724,7 +726,7 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // does not keep it at 36.
     let d = 40.0_f32.min(r.height() - 2.0).max(16.0);
     let play = Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d));
-    eprintln!("mockup fixture: screen={:?} play row rect={:?} d={} circle={:?}", ui.ctx().screen_rect(), r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
+    eprintln!("mockup fixture: screen={:?} play row rect={:?} d={} circle={:?}", ui.ctx().input(|i| i.screen_rect()), r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
     let label = if playing { "Pause" } else { "Play" };
     let resp = ui.interact(play, egui::Id::new(("nova", "play")), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
@@ -1344,7 +1346,10 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         if g.clicked() {
             PANEL_OPEN.store(0, Ordering::Relaxed);
         }
-        top += 18.0;
+        // The drawing's name sits 4dp higher under its sheet edge than ours did: 47px from the
+        // sheet top to the name's ink there, 55 here. The gap under the chips is restored below, so
+        // only the name and the chips move and the page keeps its place.
+        top += 14.0;
         let head = Rect::from_min_size(pos2(sheet.min.x, top), vec2(sheet.width(), 28.0));
         let (title, sub) = sheet_title(app, page);
         // Measured off r7-02: the drawing's sheet name is 22px of ink where 12dp gives 17, so the
@@ -1379,16 +1384,27 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             ("Mask", P_EFFECTS, 3, 3),
             ("More", P_MORE, 4, 10),
         ];
-        // The drawing's five chips are equal pills that share the sheet's width between them,
-        // not pills sized to their own label.
+        // Measured off r7-02: each pill is sized to its own label with 26.5dp of padding and
+        // 6.75dp between them, from 13dp off the sheet's edge, which is why Transform is 155px
+        // wide there and More 105. Equal pills put Transform at 126 and left 25px gaps.
+        const CHIP_SIZE: f32 = 11.2;
         let shown = if tight { 0 } else { chips.len() };
-        let gap = 8.0_f32;
-        let cw = if shown > 0 {
-            ((sheet.width() - 24.0 - gap * (shown as f32 - 1.0)) / shown as f32).max(40.0)
-        } else {
-            0.0
-        };
-        let mut x = sheet.min.x + 12.0;
+        let gap = 6.75_f32;
+        let pad = 26.5_f32;
+        let mut widths: Vec<f32> = chips
+            .iter()
+            .take(shown)
+            .map(|(l, ..)| (text_w(l, CHIP_SIZE) + pad).max(40.0))
+            .collect();
+        let avail = sheet.width() - 26.0;
+        let total: f32 = widths.iter().sum::<f32>() + gap * (shown.saturating_sub(1)) as f32;
+        if shown > 0 && total > avail {
+            let k = avail / total;
+            for w in widths.iter_mut() {
+                *w = (*w * k).max(30.0);
+            }
+        }
+        let mut x = sheet.min.x + 13.0;
         static EDIT_CHIP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
         for (ci, (label, pg, tab, drow)) in chips.into_iter().take(shown).enumerate() {
             // Transform and Keyframes share a page and a tab, so the chip that was tapped is what
@@ -1397,10 +1413,10 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 && (pg != P_EDIT
                     || (EDIT_TAB.load(Ordering::Relaxed) == tab
                         && EDIT_CHIP.load(Ordering::Relaxed) as usize == ci));
-            let cr = Rect::from_min_size(pos2(x, top), vec2(cw, 34.0));
+            let cr = Rect::from_min_size(pos2(x, top), vec2(widths[ci], 34.0));
             // Keyed by the label: two chips can point at the same page and tab, and a shared id
             // makes egui paint its duplicate-id banner across the sheet.
-            if chip_tap(ui, &format!("chip-{label}"), cr, label, on, p, T_SMALL) {
+            if chip_tap(ui, &format!("chip-{label}"), cr, label, on, p, CHIP_SIZE) {
                 DOCK_ROW.store(drow, Ordering::Relaxed);
                 PAGE.store(pg, Ordering::Relaxed);
                 if pg == P_EDIT {
@@ -1409,9 +1425,10 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 }
                 PANEL_OPEN.store(1, Ordering::Relaxed);
             }
-            x += cw + gap;
+            x += widths[ci] + gap;
         }
-        top += 37.0;
+        // The 4dp the name and chips moved up goes back here, so the page below keeps its place.
+        top += 41.0;
         let body = Rect::from_min_max(pos2(sheet.min.x, top), pos2(sheet.max.x, strip.min.y - 4.0));
         // The drawing's first card starts 19px under the chip row; ours starts 101px under it, so
         // print the rects once to see which of them is the one that is low.
@@ -1568,7 +1585,7 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
             0.0,
             Color32::from_rgb(30, 32, 36),
         );
-        eprintln!("mockup fixture: screen={:?} transport strip={:?} frame={:?} band={:?}", ui.ctx().screen_rect(), transport, frame, band);
+        eprintln!("mockup fixture: screen={:?} transport strip={:?} frame={:?} band={:?}", ui.ctx().input(|i| i.screen_rect()), transport, frame, band);
         play_row(app, ui, transport, p);
         let rows_top = TL_RULER + TL_GAP;
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
