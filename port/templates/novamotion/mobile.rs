@@ -5992,4 +5992,23 @@ mod nova_shell {
         }
         LAYOUT.store(0, Ordering::Relaxed);
     }
+
+    /// The debug build's log page: press a couple of controls, then read back what was recorded.
+    #[test]
+    fn debug_log_page() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        let mut hz = app(360.0, 800.0);
+        hz.state_mut().ui.start_screen = false;
+        hz.run_steps(4);
+        click_if(&mut hz, "More");
+        click_if(&mut hz, "Effects");
+        PAGE.store(P_DEBUG, Ordering::Relaxed);
+        hz.run_steps(4);
+        let logged = log_text();
+        assert!(!logged.is_empty(), "the log stayed empty after two taps");
+        eprintln!("debug log:\n{logged}");
+        tap_log(&format!("[{0}] debug page shows {1} line(s)", "dev-720x1600", logged.lines().count()));
+        shot(&mut hz, "dev-720x1600-debug-log");
+        LAYOUT.store(0, Ordering::Relaxed);
+    }
 }
