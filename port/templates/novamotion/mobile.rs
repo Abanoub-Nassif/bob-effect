@@ -754,8 +754,12 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     let phone = look == Look::Phone;
     ui.painter().rect_filled(full, 0.0, p.bg);
     let page = PAGE.load(Ordering::Relaxed);
-    if BOOT_HOME.load(Ordering::Relaxed) {
+    // The first frame of a launch puts the home screen in front, once. Holding it every frame
+    // would fight anything that leaves home for its own reason (a restored session, a test that
+    // opens the editor directly), so the flag is spent on the frame it is read.
+    if BOOT_HOME.swap(false, Ordering::Relaxed) {
         app.ui.start_screen = true;
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
     }
     let at_home = app.ui.start_screen && page < P_SETTINGS;
 
@@ -4336,7 +4340,6 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             Err(e) => app.ui.status = e,
             Ok(r) if crate::menus::waits_on_dialog(&r) => {}
             Ok(_) => {
-                BOOT_HOME.store(false, Ordering::Relaxed);
                 app.ui.start_screen = false;
                 // Leaving the home screen ends the template browse: coming back should show the
                 // drafts, not the list the user opened once.
@@ -5965,7 +5968,7 @@ mod nova_shell {
     fn device_sizes() {
         for (w, h, tag) in [(360.0, 800.0, "dev-720x1600"), (800.0, 360.0, "dev-1600x720"), (640.0, 400.0, "dev-1280x800")] {
             LAYOUT.store(1, Ordering::Relaxed);
-            // The launch flag, as a launch leaves it.
+            // The launch flag, as a launch leaves it: armed for the first frame only.
             BOOT_HOME.store(true, Ordering::Relaxed);
             // A fresh launch opens on home, not in the editor.
             let mut hz = app(w, h);
