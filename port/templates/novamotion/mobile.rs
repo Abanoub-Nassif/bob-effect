@@ -229,6 +229,11 @@ const T_TITLE: f32 = 16.0;
 /// The floor under every piece of text the shell draws, whatever size a call site asks for.
 const T_MIN: f32 = 11.0;
 
+/// The smallest a touch target may be, in dp. Android's own minimum is 48dp; a finger covers about
+/// 40dp, so an icon smaller than this gets a hit area this size around it even when it is drawn
+/// smaller than that.
+const TOUCH_MIN: f32 = 44.0;
+
 // Layout numbers from the spec's chrome inventory, phone landscape first.
 const TOPBAR_L: f32 = 44.0;
 const TOPBAR_P: f32 = 48.0;
@@ -670,7 +675,10 @@ fn nav_tab(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, on: bool, p: &Pa
 
 /// A round icon button for the top bar.
 fn icon_btn(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, filled: bool, p: &Pal) -> bool {
-    let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
+    // The drawing sizes these by the mockup, which is smaller than a finger. The glyph stays the
+    // size the design asks for; the area that answers a tap is a finger wide.
+    let hit = Rect::from_center_size(r.center(), vec2(r.width().max(TOUCH_MIN), r.height().max(TOUCH_MIN)));
+    let resp = ui.interact(hit, egui::Id::new(("nova", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
     if resp.clicked() {
         note(format!("tap {label}"));
@@ -2158,7 +2166,9 @@ fn inspector(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
 fn timeline_block(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f32, stride: f32) {
     ui.painter().rect_filled(r, 0.0, p.bar);
     ui.painter().line_segment([r.min, pos2(r.max.x, r.min.y)], egui::Stroke::new(1.0, p.line));
-    let head = Rect::from_min_size(r.min, vec2(r.width(), 28.0));
+    // The header row carries three icon buttons and a zoom chip. At 28dp with 24dp buttons a finger
+    // could not aim at any of them, so the row is finger height and the buttons follow it.
+    let head = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
     tl_header(app, ui, head, p);
     let body = Rect::from_min_max(pos2(r.min.x + 4.0, head.max.y), pos2(r.max.x - 4.0, r.max.y - 4.0));
     touch_timeline(app, ui, body, p, row_h, stride);
@@ -2170,11 +2180,11 @@ fn tl_header(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // Play, the time and fullscreen live under the frame; this row carries the layer actions.
     let mut rx = r.max.x - 4.0;
     if FULL_TL.load(Ordering::Relaxed) == 1 {
-        rx -= 26.0;
-        if icon_btn(ui, "tl-full", Rect::from_center_size(pos2(rx + 13.0, r.center().y), vec2(24.0, 24.0)), "Simple", Ic::Expand, false, p) {
+        rx -= 40.0;
+        if icon_btn(ui, "tl-full", Rect::from_center_size(pos2(rx + 20.0, r.center().y), vec2(36.0, 36.0)), "Simple", Ic::Expand, false, p) {
             FULL_TL.store(0, Ordering::Relaxed);
         }
-        rx -= 2.0;
+        rx -= 4.0;
     }
     let picked: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
     for (id, label, ic, cmd) in [
@@ -2182,16 +2192,16 @@ fn tl_header(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         ("tl-dup", "Duplicate", Ic::Copy, "edit.duplicate"),
         ("tl-split", "Split", Ic::Cut, "edit.splitLayer"),
     ] {
-        rx -= 26.0;
-        if icon_btn(ui, id, Rect::from_center_size(pos2(rx + 13.0, r.center().y), vec2(24.0, 24.0)), label, ic, false, p) {
+        rx -= 40.0;
+        if icon_btn(ui, id, Rect::from_center_size(pos2(rx + 20.0, r.center().y), vec2(36.0, 36.0)), label, ic, false, p) {
             let params = if picked.is_empty() { json!({}) } else { json!({"layers": picked}) };
             run_with(app, &ctx, cmd, params);
         }
     }
     let z = TL_ZOOM.load(Ordering::Relaxed);
-    let zw = 44.0;
+    let zw = 56.0;
     if rx - 6.0 - zw > r.min.x + 60.0 {
-        let zr = Rect::from_min_size(pos2(rx - 6.0 - zw, r.center().y - 11.0), vec2(zw, 22.0));
+        let zr = Rect::from_min_size(pos2(rx - 6.0 - zw, r.center().y - 16.0), vec2(zw, 32.0));
         let zl = if z > 100 { format!("{z}%") } else { "FIT".to_string() };
         if pill(ui, "tl-zoom", zr, &zl, p) {
             TL_ZOOM.store(100, Ordering::Relaxed);
