@@ -829,10 +829,10 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     if !at_home && page == P_EXPORT {
         // The export queue is part of the editor: it keeps the editor's bar, so Back returns to
         // the composition instead of leaving the user with no way out.
-        let body = editor_bar(app, ui, full, &p, look);
+        let body = design_header(app, ui, full, &p);
         export_page(app, ui, body, &p);
     } else if !at_home && (page <= P_MORE || page == P_DOCK || page == P_CLIP) {
-        let body = editor_bar(app, ui, full, &p, look);
+        let body = design_header(app, ui, full, &p);
         editor(app, ui, body, page, &p, look);
     } else {
         let bar_h = if phone { 56.0 } else { 62.0 };
@@ -1198,6 +1198,108 @@ fn dock_col(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
     page_body(app, ui, body, page, p);
 }
 
+const HEADER_H: f32 = 56.0;
+const NAV_H: f32 = 78.0;
+
+/// The design's top bar: the app's mark, its name, undo, redo, and the one filled add button.
+/// Nothing else lives up here; Export, Settings, Updates and About are cards on More, as drawn.
+fn design_header(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal) -> Rect {
+    let ctx = ui.ctx().clone();
+    let bar = Rect::from_min_size(full.min, vec2(full.width(), HEADER_H));
+    ui.painter().rect_filled(bar, 0.0, p.bg);
+    let cy = bar.center().y;
+    // The mark: 30dp, 9dp radius, the app's letter on the accent. It is also the way home: the
+    // drawing's editor has no back arrow, and a phone that cannot leave the editor is a dead end.
+    let logo = Rect::from_min_size(pos2(bar.min.x + 14.0, cy - 15.0), vec2(30.0, 30.0));
+    let lr = ui.interact(
+        Rect::from_center_size(logo.center(), vec2(TOUCH_MIN, TOUCH_MIN)),
+        egui::Id::new(("nova", "logo")),
+        Sense::click(),
+    );
+    lr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Home")));
+    ui.painter().rect_filled(logo, 9.0, p.accent);
+    bold_text(ui, logo.center(), Align2::CENTER_CENTER, "B", 17.0, Color32::WHITE);
+    if lr.clicked() {
+        back_home(app);
+    }
+    // The three round buttons, right to left, so the bar reads undo, redo, add.
+    let plus = Rect::from_center_size(pos2(bar.max.x - 14.0 - 20.0, cy), vec2(40.0, 40.0));
+    let redo = Rect::from_center_size(pos2(plus.min.x - 10.0 - 20.0, cy), vec2(40.0, 40.0));
+    let undo = Rect::from_center_size(pos2(redo.min.x - 10.0 - 20.0, cy), vec2(40.0, 40.0));
+    let title_left = logo.max.x + 10.0;
+    let room = (undo.min.x - 10.0 - title_left).max(40.0);
+    bold_text(
+        ui,
+        pos2(title_left, cy),
+        Align2::LEFT_CENTER,
+        &fit_text(APP_NAME, room, 18.0),
+        18.0,
+        p.text,
+    );
+    if bar_circle(ui, "undo", undo, "Undo", Ic::Undo, 20.0, p) {
+        run(app, &ctx, "edit.undo");
+    }
+    if bar_circle(ui, "redo", redo, "Redo", Ic::Redo, 20.0, p) {
+        run(app, &ctx, "edit.redo");
+    }
+    let pr = ui.interact(
+        Rect::from_center_size(plus.center(), vec2(TOUCH_MIN, TOUCH_MIN)),
+        egui::Id::new(("nova", "header-add")),
+        Sense::click(),
+    );
+    pr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Add a layer")));
+    let fill = if pr.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent };
+    ui.painter().circle_filled(plus.center(), 20.0, fill);
+    draw_icon(ui, Ic::Plus, plus.center(), 20.0, Color32::WHITE);
+    if pr.clicked() {
+        SHEET.store(1, Ordering::Relaxed);
+    }
+    Rect::from_min_max(pos2(full.min.x, bar.max.y), full.max)
+}
+
+/// The design's bottom bar: six named sections, the open one on a pill. Its labels are part of the
+/// design, not decoration: the drawn bar names every section under its glyph.
+fn design_nav(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
+    let _ = app;
+    ui.painter().rect_filled(r, 0.0, p.bar);
+    ui.painter().line_segment([r.min, pos2(r.max.x, r.min.y)], egui::Stroke::new(1.0, p.line));
+    let items: [(&str, u8, Ic); 6] = [
+        ("Preview", P_PREVIEW, Ic::Preview),
+        ("Layers", P_LAYERS, Ic::Layers),
+        ("Edit", P_EDIT, Ic::Edit),
+        ("Effects", P_EFFECTS, Ic::Effects),
+        ("Media", P_MEDIA, Ic::Media),
+        ("More", P_MORE, Ic::More),
+    ];
+    let w = r.width() / items.len() as f32;
+    for (i, (label, id, ic)) in items.iter().enumerate() {
+        let cell = Rect::from_min_size(pos2(r.min.x + w * i as f32, r.min.y + 6.0), vec2(w, r.height() - 24.0));
+        let on = page == *id;
+        let resp = ui.interact(cell, egui::Id::new(("nova", format!("nav{id}"))), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        // The drawing's pill is 56x32 with a 16 radius, its glyph 22dp on the accent, its label
+        // 11dp under it in the text colour when open and the dim one when not.
+        let pill = Rect::from_center_size(pos2(cell.center().x, cell.min.y + 16.0), vec2(56.0, 32.0));
+        if on {
+            ui.painter().rect_filled(pill, 16.0, p.accent.gamma_multiply(0.25));
+        } else if resp.is_pointer_button_down_on() {
+            ui.painter().rect_filled(pill, 16.0, p.line);
+        }
+        draw_icon(ui, *ic, pill.center(), 20.0, if on { p.accent } else { p.dim });
+        ui.painter().text(
+            pos2(cell.center().x, cell.max.y - 2.0),
+            Align2::CENTER_BOTTOM,
+            label,
+            font(11.0),
+            if on { p.text } else { p.dim },
+        );
+        if resp.clicked() {
+            PAGE.store(*id, Ordering::Relaxed);
+            PANEL_OPEN.store(1, Ordering::Relaxed);
+        }
+    }
+}
+
 fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: Look) -> Rect {
     let ctx = ui.ctx().clone();
     let vertical = app.session.active_comp().map(|c| c.height > c.width).unwrap_or(false);
@@ -1444,7 +1546,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
     let w = body.width();
     let h = body.height();
-    let strip_h = 50.0;
+    let strip_h = NAV_H;
     let tl_h = TL_H.min((h * 0.34).max(88.0));
     let stage_w = (w - 24.0).max(80.0);
     let ratio = comp_ratio(app);
@@ -1537,7 +1639,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
     // painted, which put a 6,6,8 tint over every pixel of the sheet that is not a card.
     ui.painter().rect_filled(sheet, 0.0, Color32::from_rgb(12, 15, 21));
     ui.painter().line_segment([sheet.min, pos2(sheet.max.x, sheet.min.y)], egui::Stroke::new(1.0, p.line));
-    let strip = Rect::from_min_max(pos2(sheet.min.x, sheet.max.y - 50.0), sheet.max);
+    let strip = Rect::from_min_max(pos2(sheet.min.x, sheet.max.y - NAV_H), sheet.max);
     let mut top = sheet.min.y;
     if open {
         let grip = Rect::from_center_size(pos2(sheet.center().x, top + 9.0), vec2(60.0, 20.0));
@@ -1651,46 +1753,8 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             soft_edge(ui, body, p.bar);
         }
     }
-    // The strip: the five sections and the add button, always in reach.
-    let items: [(&str, u8, Ic); 5] = [
-        ("Layers", P_LAYERS, Ic::Layers),
-        ("Media", P_MEDIA, Ic::Media),
-        ("Effects", P_EFFECTS, Ic::Wave),
-        ("Properties", P_EDIT, Ic::Text),
-        ("More", P_MORE, Ic::Brush),
-    ];
-    // Measured off r7-02: the drawing's add button is a 72px (36dp) rounded square, radius about
-    // 18px, with its right edge 29px from the frame. icon_btn draws a circle of 0.84 of the box,
-    // which read as a 64px circle.
-    let fab = Rect::from_center_size(pos2(strip.max.x - 32.25, strip.center().y), vec2(38.0, 38.0));
-    // Measured off r7-02: the drawing's five glyphs sit 130.75px (65dp) apart, from a centre of
-    // 59.5 to 582.5, where 76dp of room left gave us 126. Their glyphs are 26x26px (13dp) where
-    // icon_btn's 0.42 of a 40dp box drew 36x34.
-    let room = strip.width() - 52.25;
-    let w = room / items.len() as f32;
-    for (i, (label, pg, ic)) in items.iter().enumerate() {
-        let r = Rect::from_center_size(pos2(strip.min.x + w * (i as f32 + 0.5), strip.center().y), vec2(40.0, 40.0));
-        let resp = ui.interact(r, egui::Id::new(("nova", format!("strip{pg}"))), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-        if resp.is_pointer_button_down_on() {
-            ui.painter().circle_filled(r.center(), 16.8, p.line);
-        }
-        draw_icon(ui, *ic, r.center(), 13.0, p.text);
-        if resp.clicked() {
-            PAGE.store(*pg, Ordering::Relaxed);
-            PANEL_OPEN.store(1, Ordering::Relaxed);
-        }
-    }
-    {
-        let resp = ui.interact(fab, egui::Id::new(("nova", "strip-add")), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Add a layer")));
-        let fill = if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent };
-        ui.painter().rect_filled(fab.shrink(1.0), 9.0, fill);
-        draw_icon(ui, Ic::Plus, fab.center(), 13.0, Color32::WHITE);
-        if resp.clicked() {
-            SHEET.store(1, Ordering::Relaxed);
-        }
-    }
+    // The design's bottom bar, always in reach: the six sections named under their glyphs.
+    design_nav(app, ui, strip, page, p);
 }
 
 /// What the portrait sheet says it is showing.
@@ -5118,7 +5182,7 @@ mod nova_shell {
         let pages: &[(&str, u8)] = if layout == 2 {
             &[("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)]
         } else {
-            &[("Layers", P_LAYERS), ("Properties", P_EDIT), ("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)]
+            &[("Layers", P_LAYERS), ("Edit", P_EDIT), ("Effects", P_EFFECTS), ("Media", P_MEDIA), ("More", P_MORE)]
         };
         // Only a portrait phone has the chip row along the bottom. The other layouts open a
         // panel from the rail, the dock or the top bar, so the test opens it the same way.
@@ -5195,7 +5259,7 @@ mod nova_shell {
         assert!(has(&hz, "Import media"), "import card missing");
         // The Properties panel is a tab on a phone and the inspector column on a tablet, so
         // the tabs inside it only exist where the tab does.
-        if click_if(&mut hz, "Properties") {
+        if click_if(&mut hz, "Edit") {
             shot(&mut hz, &format!("{tag}-edit-sliders"));
             assert!(!hz.state().session.state.selected_layers.is_empty(), "no layer selected in Properties");
             click(&mut hz, "More");
@@ -5444,8 +5508,8 @@ mod nova_shell {
         let first = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.name.clone())).expect("no layer to select");
         click(&mut hz, &first);
         let lid = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
-        click(&mut hz, "Properties");
-        click(&mut hz, "Properties");
+        click(&mut hz, "Edit");
+        click(&mut hz, "Edit");
         let tab = { hz.get_by_label("nova:Transform").rect() };
         let band = (tab.max.y + 6.0, 892.0 - 112.0);
         // The blending row's label carries the mode, so scroll to it by prefix.
@@ -5472,10 +5536,10 @@ mod nova_shell {
         assert!(solo, "the solo switch did not reach the layer");
         // The switches moved to the More page, so the property sheet has to come back before the
         // blend row is looked for.
-        click(&mut hz, "Properties");
+        click(&mut hz, "Edit");
         hz.run_steps(2);
         if hz.query_by_label_contains("nova:Blend mode").is_none() {
-            click(&mut hz, "Properties");
+            click(&mut hz, "Edit");
             hz.run_steps(2);
         }
         let blend0 = hz.state().session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.blend_mode.label())).unwrap_or("");
@@ -5538,8 +5602,8 @@ mod nova_shell {
         click(&mut hz, &first);
         assert!(!hz.state().session.state.selected_layers.is_empty(), "the layer card did not select");
         let lid = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
-        click(&mut hz, "Properties");
-        click(&mut hz, "Properties");
+        click(&mut hz, "Edit");
+        click(&mut hz, "Edit");
         shot(&mut hz, "phone-portrait-3d-layer-off");
         assert!(has(&hz, "3D layer: Off"), "the Properties panel has no 3D switch");
         // The 3D card sits under the transform rows, at the bottom of a scrolling panel.
@@ -6090,13 +6154,13 @@ mod nova_shell {
             if click_if(&mut hz, "More") {
                 shot(&mut hz, &format!("{tag}-bar-open"));
             }
-            for l in ["Layers", "Properties", "Effects", "Media", "Settings", "Updates", "About", "Export"] {
+            for l in ["Layers", "Edit", "Effects", "Media", "Settings", "Updates", "About", "Export"] {
                 if click_if(&mut hz, l) {
                     shot(&mut hz, &format!("{tag}-page-{}", l.to_lowercase()));
                     tap_log(&format!("[{tag}] page {l} opened"));
                     // The TIMING rows sit under the transform rows: on the portrait sheet that is
                     // a scroll away, so the render shows them instead of the fold.
-                    if l == "Properties" && tag == "dev-720x1600" {
+                    if l == "Edit" && tag == "dev-720x1600" {
                         scroll(&mut hz, pos2(w * 0.5, h * 0.62), -220.0, 4);
                         hz.run_steps(6);
                         shot(&mut hz, &format!("{tag}-page-properties-timing"));
