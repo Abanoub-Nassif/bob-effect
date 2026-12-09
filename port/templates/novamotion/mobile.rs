@@ -1495,13 +1495,20 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
     // 18px, with its right edge 29px from the frame. icon_btn draws a circle of 0.84 of the box,
     // which read as a 64px circle.
     let fab = Rect::from_center_size(pos2(strip.max.x - 32.25, strip.center().y), vec2(38.0, 38.0));
-    let room = strip.width() - 76.0;
+    // Measured off r7-02: the drawing's five glyphs sit 130.75px (65dp) apart, from a centre of
+    // 59.5 to 582.5, where 76dp of room left gave us 126. Their glyphs are 26x26px (13dp) where
+    // icon_btn's 0.42 of a 40dp box drew 36x34.
+    let room = strip.width() - 52.25;
     let w = room / items.len() as f32;
     for (i, (label, pg, ic)) in items.iter().enumerate() {
         let r = Rect::from_center_size(pos2(strip.min.x + w * (i as f32 + 0.5), strip.center().y), vec2(40.0, 40.0));
-        // Measured off r7-02: the drawing's strip is plain glyphs with the blue circle only on the
-        // add button, so the open destination is not a filled circle.
-        if icon_btn(ui, &format!("strip{pg}"), r, label, *ic, false, p) {
+        let resp = ui.interact(r, egui::Id::new(("nova", format!("strip{pg}"))), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        if resp.is_pointer_button_down_on() {
+            ui.painter().circle_filled(r.center(), 16.8, p.line);
+        }
+        draw_icon(ui, *ic, r.center(), 13.0, p.text);
+        if resp.clicked() {
             PAGE.store(*pg, Ordering::Relaxed);
             PANEL_OPEN.store(1, Ordering::Relaxed);
         }
