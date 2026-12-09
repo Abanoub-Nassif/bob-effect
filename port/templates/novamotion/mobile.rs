@@ -154,15 +154,23 @@ pub fn set_orientation_handler(h: impl Fn(u8) + Send + Sync + 'static) {
     }
 }
 
+/// Whether this build runs on a touch device. Android always does; a desktop build says so only
+/// when NOVA_FORCE_TOUCH is set, which is how the render suite poses as a phone.
+static TOUCH: AtomicBool = AtomicBool::new(cfg!(target_os = "android"));
+
+fn touch_device() -> bool {
+    TOUCH.load(Ordering::Relaxed) || std::env::var_os("NOVA_FORCE_TOUCH").is_some()
+}
+
 fn look_for(full: Rect) -> Look {
     match LAYOUT.load(Ordering::Relaxed) {
         1 => Look::Phone,
         2 => Look::Tablet,
         // A phone never gets the desktop workspace: it draws none of the shell's own controls,
         // so there would be no way back to the phone layout without quitting the app.
-        3 if !cfg!(target_os = "android") => Look::Desktop,
+        3 if !touch_device() => Look::Desktop,
         _ => {
-            if cfg!(target_os = "android") || std::env::var_os("NOVA_FORCE_TOUCH").is_some() {
+            if touch_device() {
                 if full.width().min(full.height()) < 600.0 { Look::Phone } else { Look::Tablet }
             } else {
                 Look::Desktop
@@ -774,11 +782,17 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     } else {
         let bar_h = if phone { 56.0 } else { 62.0 };
         let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_h));
-        ui.painter().rect_filled(bar, 0.0, p.bar);
-        logo_mark(ui, pos2(bar.min.x + 31.0, bar.center().y), 30.0, &p);
-        ui.painter().text(pos2(bar.min.x + 56.0, bar.center().y), Align2::LEFT_CENTER, APP_NAME, font(if phone { 18.0 } else { 20.0 }), p.text);
-        ui.painter().line_segment([pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)], egui::Stroke::new(1.0, p.line));
-        let body = Rect::from_min_max(pos2(full.min.x, bar.max.y), full.max);
+        // The home screen draws its own header, mark and all. Drawing the shell's bar above it
+        // put the same title on the screen twice.
+        let body = if at_home {
+            full
+        } else {
+            ui.painter().rect_filled(bar, 0.0, p.bar);
+            logo_mark(ui, pos2(bar.min.x + 31.0, bar.center().y), 30.0, &p);
+            ui.painter().text(pos2(bar.min.x + 56.0, bar.center().y), Align2::LEFT_CENTER, APP_NAME, font(if phone { 18.0 } else { 20.0 }), p.text);
+            ui.painter().line_segment([pos2(bar.min.x, bar.max.y), pos2(bar.max.x, bar.max.y)], egui::Stroke::new(1.0, p.line));
+            Rect::from_min_max(pos2(full.min.x, bar.max.y), full.max)
+        };
         match page {
             P_SETTINGS => settings_page(app, ui, body, &p),
             P_UPDATES => updates_page(app, ui, body, &p),
@@ -4183,8 +4197,12 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             draw_icon(ui, Ic::Footage, ir.center(), 15.0, p.dim);
             ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 18.0), Align2::LEFT_TOP, "Import media", font(14.0), p.text);
             ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 36.0), Align2::LEFT_TOP, "Photos, video or audio, several at once", font(T_LABEL), p.dim);
-            let ib = Rect::from_min_size(pos2(im.min.x + 14.0, im.min.y + 52.0), vec2(im.width() - 28.0, 26.0));
-            if tap(ui, "home-import", ib, "Import media", false, p, T_BODY) {
+            // The whole card is the button: its title already says Import media, so a second
+            // label under it drew the same two words twice, and the card is a bigger target.
+            let imp = ui.interact(im, egui::Id::new(("nova", "home-import")), Sense::click());
+            imp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Import media")));
+            if imp.clicked() {
+                note("tap Import media");
                 act = Some(("file.import", json!({})));
             }
             ly += 86.0 + 10.0;
@@ -4475,7 +4493,7 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         // Desktop is the original EffectCraft workspace with docked panels: it needs a mouse and a
         // window wide enough for its rail, and it draws none of the shell's controls, so on a phone
         // it is both unreadable and a one-way trip. Android offers the two layouts that fit it.
-        let layouts: &[&str] = if cfg!(target_os = "android") {
+        let layouts: &[&str] = if touch_device() {
             &["Auto", "Phone", "Tablet"]
         } else {
             &["Auto", "Phone", "Tablet", "Desktop"]
@@ -4507,7 +4525,7 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         }
         ui.label("Screen rotation: Auto follows the phone. Portrait and Landscape hold the app that way up; the lock button in the editor does the same in one tap.");
         ui.label("Keep my place: the layer you picked, the playhead time and the open panel stay where they were when the screen turns.");
-        if !cfg!(target_os = "android") {
+        if !touch_device() {
             ui.label("Desktop layout is the full EffectCraft workspace with docked panels. Use it with a keyboard and mouse.");
         }
         if cfg!(debug_assertions) {
@@ -5968,6 +5986,8 @@ mod nova_shell {
     fn device_sizes() {
         for (w, h, tag) in [(360.0, 800.0, "dev-720x1600"), (800.0, 360.0, "dev-1600x720"), (640.0, 400.0, "dev-1280x800")] {
             LAYOUT.store(1, Ordering::Relaxed);
+            TOUCH.store(true, Ordering::Relaxed);
+            PAGE.store(P_PREVIEW, Ordering::Relaxed);
             // The launch flag, as a launch leaves it: armed for the first frame only.
             BOOT_HOME.store(true, Ordering::Relaxed);
             // A fresh launch opens on home, not in the editor.
@@ -5994,6 +6014,7 @@ mod nova_shell {
             }
         }
         LAYOUT.store(0, Ordering::Relaxed);
+        TOUCH.store(cfg!(target_os = "android"), Ordering::Relaxed);
     }
 
     /// The debug build's log page: press a couple of controls, then read back what was recorded.
