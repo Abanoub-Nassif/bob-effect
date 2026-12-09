@@ -2511,9 +2511,8 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
         if selected.contains(id) {
             clip.rect_stroke(rect, 7.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
         }
-        // Measured off r7-02: the drawing's clip name sits centred on its bar (its ink centre is
-        // y815 in a bar centred on 813.5) and runs 19px of ink where 10dp gave 16, so 12dp.
-        clip.text(pos2(rect.min.x + 6.0, rect.center().y), Align2::LEFT_CENTER, name, font(12.0), bar_text(*hue));
+        let band = (rect.height() - 13.0).max(8.0);
+        clip.text(pos2(rect.min.x + 6.0, rect.min.y + band * 0.5), Align2::LEFT_CENTER, name, font(T_SMALL), bar_text(*hue));
         // Keyframes sit on the layer's own bar, never in a lane of their own.
         for t in key_times(app, &ctx, *id) {
             if t < start || t > start + view {
