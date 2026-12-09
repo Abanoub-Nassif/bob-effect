@@ -2441,29 +2441,38 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
         // handle at each end. The wash is inset by the radius so the corners stay round.
         clip.rect_filled(rect, 8.0, col);
         if rect.width() > 26.0 {
-            let light = Color32::from_rgb(
-                (hue.0 as u16 + (255 - hue.0 as u16) * 30 / 100) as u8,
-                (hue.1 as u16 + (255 - hue.1 as u16) * 30 / 100) as u8,
-                (hue.2 as u16 + (255 - hue.2 as u16) * 30 / 100) as u8,
+            // Measured off r7-02: the drawing's bars are flat top to bottom and lighten along
+            // their length, the bare hue at the left end rising to a 35% wash of white at the
+            // right (amber (255,194,75) at x255 to (255,218,140) at x745). Ours washed the top
+            // half instead, so every pixel of every bar was off. The slices stop 8dp short of
+            // each end so the bar's own rounded corners stay round.
+            let inner = Rect::from_min_max(pos2(rect.min.x + 8.0, rect.min.y), pos2(rect.max.x - 8.0, rect.max.y));
+            let slices = 16;
+            for i in 0..slices {
+                let t = i as f32 / (slices - 1) as f32;
+                let f = 0.35 * t;
+                let c = Color32::from_rgb(
+                    (hue.0 as f32 + (255.0 - hue.0 as f32) * f) as u8,
+                    (hue.1 as f32 + (255.0 - hue.1 as f32) * f) as u8,
+                    (hue.2 as f32 + (255.0 - hue.2 as f32) * f) as u8,
+                );
+                let a0 = inner.min.x + inner.width() * i as f32 / slices as f32;
+                let a1 = inner.min.x + inner.width() * (i + 1) as f32 / slices as f32;
+                clip.rect_filled(Rect::from_min_max(pos2(a0, inner.min.y), pos2(a1 + 0.5, inner.max.y)), 0.0, c);
+            }
+            // One trim cap, at the out point, a 45% wash: the drawing has none at the in point
+            // and never a pure white one.
+            let cap = Color32::from_rgb(
+                (hue.0 as f32 + (255.0 - hue.0 as f32) * 0.45) as u8,
+                (hue.1 as f32 + (255.0 - hue.1 as f32) * 0.45) as u8,
+                (hue.2 as f32 + (255.0 - hue.2 as f32) * 0.45) as u8,
             );
-            for i in 0..4 {
-                let t = i as f32 / 4.0;
-                let a = (70.0 * (1.0 - t)) as u8;
-                let band = Rect::from_min_max(
-                    pos2(rect.min.x + 8.0, rect.min.y + rect.height() * t * 0.5),
-                    pos2(rect.max.x - 8.0, rect.min.y + rect.height() * (t + 1.0) * 0.5),
-                );
-                clip.rect_filled(band, 0.0, Color32::from_rgba_unmultiplied(light.r(), light.g(), light.b(), a));
-            }
-            let handle = Color32::from_rgba_unmultiplied(255, 255, 255, 90);
             let hh = (row_h - 12.0).max(4.0);
-            for x in [rect.min.x + 4.0, rect.max.x - 7.0] {
-                clip.rect_filled(
-                    Rect::from_min_size(pos2(x, rect.center().y - hh * 0.5), vec2(3.0, hh)),
-                    1.5,
-                    handle,
-                );
-            }
+            clip.rect_filled(
+                Rect::from_min_size(pos2(rect.max.x - 13.0, rect.center().y - hh * 0.5), vec2(9.0, hh)),
+                4.0,
+                cap,
+            );
         }
         if selected.contains(id) {
             clip.rect_stroke(rect, 7.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
