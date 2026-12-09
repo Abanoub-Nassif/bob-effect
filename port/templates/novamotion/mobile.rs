@@ -2228,7 +2228,16 @@ fn layer_rows(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f3
         );
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(name)));
         if on {
-            ui.painter().rect_filled(rect.shrink2(vec2(2.0, 1.0)), 9.0, p.accent.gamma_multiply(0.22));
+            // Measured off r7-02: the selected row is a full-width band of (18,29,53) from the
+            // panel's own left edge, a 2dp accent bar down that edge and a hairline under it, not
+            // the rounded inset capsule we drew.
+            let band = Rect::from_min_max(pos2(rect.min.x - 2.0, rect.min.y), rect.max);
+            ui.painter().rect_filled(band, 0.0, Color32::from_rgb(18, 29, 53));
+            ui.painter().rect_filled(Rect::from_min_size(band.min, vec2(2.0, band.height())), 0.0, p.accent);
+            ui.painter().line_segment(
+                [pos2(band.min.x, band.max.y - 1.0), pos2(band.max.x, band.max.y - 1.0)],
+                egui::Stroke::new(1.0, Color32::from_rgb(27, 37, 60)),
+            );
         }
         let tick = Rect::from_center_size(pos2(rect.min.x + 7.0, rect.center().y), vec2(3.0, (row_h * 0.55).min(16.0)));
         ui.painter().rect_filled(tick, 1.5, Color32::from_rgb(hue.0, hue.1, hue.2));
