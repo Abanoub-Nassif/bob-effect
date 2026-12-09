@@ -1280,25 +1280,30 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     } else {
         strip_h
     };
-    let room = (h - tl_h - sheet_min - 8.0 - TRANSPORT_P - 6.0).max(48.0);
+    // Measured off r7-02 and checked against the 412-wide dump: the drawing's card is 758x453px
+    // (379x226.5dp, the same 1.67 shape as the landscape frame), sits 10dp under the body top and
+    // ends 2.5dp above the band. The old line reserved 8 + 44 + 6dp below the card for the
+    // transport, which straddles the band's top and overlaps the card in the drawing, and that
+    // reserve is what held the card at 322x176.5.
+    let room = (h - tl_h - sheet_min - 12.5).max(48.0);
     // The preview card: 374 x 205 with a 12dp radius and the picture 295 x 158 inside it. A
     // narrower screen scales both together and a short window shrinks the card, never the ratio.
-    let mut card_w = (w - 16.0).min(374.0);
-    let mut card_h = card_w * 205.0 / 374.0;
+    let mut card_w = (w - 12.0).min(379.0);
+    let mut card_h = card_w * 226.5 / 379.0;
     if card_h > room {
         card_h = room;
-        card_w = card_h * 374.0 / 205.0;
+        card_w = card_h * 379.0 / 226.5;
     }
     // Measured off r7-02: the drawing's picture starts at y=116px (58dp). The body itself starts
     // 20dp down the window, so the card's 38dp offset is what puts the picture on 58; 56dp put it
     // 20dp low and dragged the sheet from 488 to 508 with it.
-    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 38.0), vec2(card_w, card_h));
+    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 10.0), vec2(card_w, card_h));
     {
         static CARD_LOG: AtomicU8 = AtomicU8::new(0);
         if open && (w - 390.0).abs() < 0.5 && CARD_LOG.load(Ordering::Relaxed) < 1 {
             CARD_LOG.fetch_add(1, Ordering::Relaxed);
             eprintln!("portrait card: body={:?} room={:.1} card={:?} tl_top={:.1} sheet_min={:.1} tl_h={:.1}",
-                body, room, card, card.max.y + 23.5, sheet_min, tl_h);
+                body, room, card, card.max.y + 2.5, sheet_min, tl_h);
         }
     }
     ui.painter().rect_filled(card, 12.0, p.card);
@@ -1313,7 +1318,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     // Measured off r7-02: the drawing's band starts at y=573 (286.5dp), 29.5dp under the card's
     // foot, and runs to the sheet's top at 976 (488dp). So it is 201.5dp tall and its play row is
     // the band's first row, inside it, the way the landscape band has it.
-    let tl_top = card.max.y + 23.5;
+    let tl_top = card.max.y + 2.5;
     // Closed, the sheet is only its 48dp strip: the band takes the rest of the window instead of
     // leaving a dead block between the timeline and the strip.
     let tl_bot = if open {
