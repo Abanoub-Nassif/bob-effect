@@ -1,7 +1,7 @@
 //! Bob Effect: a touch-first shell (phone and tablet looks) over the EffectCraft panels.
 //! Added by the Bob Effect builder; the engine and the panel bodies are unchanged.
 
-use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
@@ -9,12 +9,40 @@ use serde_json::json;
 use crate::dock::PanelKind;
 use crate::{EffectcraftApp, panels};
 
-/// 1 once the font set is known to carry the `semibold` family the shell's theme installs
-/// (Inter SemiBold), so the heavier draws use the real face instead of the doubled draw.
+/// Inter Bold, the weight the approved mockups set their heavy text in. The theme ships Regular,
+/// Medium and SemiBold; this is the fourth weight, added as the shell's `bold` family.
+const INTER_BOLD: &[u8] = include_bytes!("Inter-Bold.ttf");
+
+/// 1 once the font set is known to carry the `semibold` family the shell's theme installs.
 static SEMIBOLD: AtomicU8 = AtomicU8::new(0);
+/// 1 once the font set is known to carry the shell's own `bold` family.
+static BOLD_FACE: AtomicU8 = AtomicU8::new(0);
+/// Set when the bold family has been asked for, so the font set is rebuilt once and not every pass.
+static BOLD_ASKED: AtomicBool = AtomicBool::new(false);
 
 fn semibold_family() -> egui::FontFamily {
     egui::FontFamily::Name("semibold".into())
+}
+
+fn bold_family() -> egui::FontFamily {
+    egui::FontFamily::Name("bold".into())
+}
+
+/// Add Inter Bold in front of the theme's own faces as a `bold` family, once. Everything the set
+/// already had stays behind it, so a glyph Inter has no shape for still falls back as before.
+fn install_bold_face(ctx: &egui::Context) {
+    let have = ctx.fonts(|f| f.definitions().families.contains_key(&bold_family()));
+    BOLD_FACE.store(if have { 1 } else { 0 }, Ordering::Relaxed);
+    if have || BOLD_ASKED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let mut defs = ctx.fonts(|f| f.definitions().clone());
+    defs.font_data.insert("inter-bold".to_owned(), egui::FontData::from_static(INTER_BOLD).into());
+    let behind = defs.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut chain = vec!["inter-bold".to_owned()];
+    chain.extend(behind);
+    defs.families.insert(bold_family(), chain);
+    ctx.set_fonts(defs);
 }
 
 /// 0 Auto, 1 Phone, 2 Tablet, 3 Desktop (the original EffectCraft workspace).
@@ -231,11 +259,13 @@ fn font(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
-/// A heavier draw of the same text, in the real SemiBold face: the app's font set already carries
-/// Inter SemiBold as the `semibold` family, so the weight does not have to be faked by drawing the
-/// run twice. The doubled draw stays as the fallback for a frame whose set has no such family.
+/// A heavier draw of the same text, in a real heavy face: Inter Bold where the shell's own family
+/// is installed, the theme's Inter SemiBold where it is not, and the doubled draw only for a frame
+/// whose font set has neither.
 fn bold_text(ui: &Ui, pos: egui::Pos2, align: Align2, text: &str, size: f32, col: Color32) {
-    if SEMIBOLD.load(Ordering::Relaxed) == 1 {
+    if BOLD_FACE.load(Ordering::Relaxed) == 1 {
+        ui.painter().text(pos, align, text, FontId::new(size, bold_family()), col);
+    } else if SEMIBOLD.load(Ordering::Relaxed) == 1 {
         ui.painter().text(pos, align, text, FontId::new(size, semibold_family()), col);
     } else {
         ui.painter().text(pos2(pos.x + 0.7, pos.y), align, text, font(size), col);
@@ -661,7 +691,8 @@ fn run_with(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str, params: ser
 
 /// Draw the shell filling `full`.
 pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
-    // One lookup a frame: whether the theme's SemiBold family is in the font set this pass.
+    // One lookup a frame: whether the heavy families are in the font set this pass.
+    install_bold_face(ui.ctx());
     let semi = ui.ctx().fonts(|f| f.definitions().families.contains_key(&semibold_family()));
     SEMIBOLD.store(if semi { 1 } else { 0 }, Ordering::Relaxed);
     let look = look_for(full);
@@ -1077,7 +1108,7 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     // The drawing's Export is set in the heavy face: measured off r7-02 its word runs 68px (34dp)
     // where the same face drawn regular gives 65px, and it is the one label in the bar drawn bold.
     // Its word also starts 7px further right than ours; the weight is this change, not the offset.
-    ui.painter().text(pos2(er.min.x + label_dx, cy), Align2::LEFT_CENTER, "Export", FontId::new(label_sz, semibold_family()), Color32::WHITE);
+    ui.painter().text(pos2(er.min.x + label_dx, cy), Align2::LEFT_CENTER, "Export", FontId::new(label_sz, bold_family()), Color32::WHITE);
     if eresp.clicked() {
         PAGE.store(P_EXPORT, Ordering::Relaxed);
     }
