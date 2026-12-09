@@ -1074,7 +1074,9 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     let (icon_dx, icon_sz, label_dx, label_sz) =
         if portrait { (16.0, 12.0, 27.0, T_BODY) } else { (17.0, 11.0, 38.5, 12.5) };
     draw_icon(ui, Ic::Export, pos2(er.min.x + icon_dx, cy), icon_sz, Color32::WHITE);
-    ui.painter().text(pos2(er.min.x + label_dx, cy), Align2::LEFT_CENTER, "Export", font(label_sz), Color32::WHITE);
+    // The drawing's Export is set in the heavy face: measured off r7-02 its word runs 40dp where a
+    // regular draw of the same 11.6dp face gives 38, and it is the one label in the bar drawn bold.
+    ui.painter().text(pos2(er.min.x + label_dx, cy), Align2::LEFT_CENTER, "Export", FontId::new(label_sz, semibold_family()), Color32::WHITE);
     if eresp.clicked() {
         PAGE.store(P_EXPORT, Ordering::Relaxed);
     }
