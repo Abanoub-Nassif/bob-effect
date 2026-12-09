@@ -2594,7 +2594,9 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
         let over_bar = hit.iter().rev().find(|(rc, _)| rc.expand2(vec2(0.0, 4.0)).contains(pos)).map(|(rc, id)| (*rc, *id));
         if let Some((rc, id)) = over_bar.filter(|_| !in_ruler) {
             lid = id;
-            let ez = (rc.width() * 0.30).clamp(8.0, 22.0).min((rc.width() / 3.0).max(1.0));
+            // A finger covers about 40dp, so the edge a trim grabs is a finger wide: a third of
+            // the bar, never under 14dp, and the middle still moves the clip.
+            let ez = (rc.width() * 0.34).clamp(14.0, 30.0).min((rc.width() / 2.5).max(1.0));
             mode = if (pos.x - rc.min.x).abs() <= ez {
                 "in".to_string()
             } else if (rc.max.x - pos.x).abs() <= ez {
@@ -2792,6 +2794,16 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 0.0))).id_salt("nova-props"));
     child.set_clip_rect(r.intersect(ui.clip_rect()));
     let mut edits: Vec<(&'static str, serde_json::Value)> = Vec::new();
+    // The layer's in and out points, and the composition's length, for the TIMING rows.
+    let (comp_dur, timing) = app
+        .session
+        .active_comp()
+        .map(|c| {
+            let d = c.duration.seconds();
+            (d, c.layers.iter().find(|l| l.id.0 == lid).map(|l| (l.in_point.seconds(), l.out_point.seconds())))
+        })
+        .unwrap_or((0.0, None));
+    let mut timing_edit: Option<(f64, f64)> = None;
     let mut toggle_3d: Option<bool> = None;
     let mut switch_toggle: Option<(&'static str, bool)> = None;
     let mut blend_next = false;
@@ -2920,6 +2932,21 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
                 x += pw + 6.0;
             }
         }
+        // Timing: the clip's in and out points as numbers, so a layer's time can be set exactly
+        // instead of only dragged. These rows write the same engine command the timeline's own
+        // trim drag runs, so the bar, the preview and playback all follow.
+        if let Some((a, b)) = timing {
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+            ui.add_space(10.0);
+            ui.painter().text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, "TIMING", font(11.0), p.dim);
+            let hi = comp_dur.max(0.1);
+            if let Some(na) = row(ui, "tin", "In point", format!("{a:.2} s"), a, 0.0, hi) {
+                timing_edit = Some((na, b));
+            }
+            if let Some(nb) = row(ui, "tout", "Out point", format!("{b:.2} s"), b, 0.0, hi) {
+                timing_edit = Some((a, nb));
+            }
+        }
         // The 3D layer card: the switch, and the properties a 3D layer gains. Under the
         // transform rows, as the drawing has it.
         {
@@ -2969,6 +2996,11 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
     for (path, v) in edits {
         set_f(app, lid, path, v);
+    }
+    if let Some((a, b)) = timing_edit
+        && let Err(e) = app.session.execute("layer.timing", json!({"layers": [lid], "in": a, "out": b}))
+    {
+        app.ui.status = e.to_string();
     }
 }
 fn tap_card(ui: &mut Ui, id: &str, rect: Rect, label: &str, fill: Color32, text: &str, hint: &str, p: &Pal) -> bool {
