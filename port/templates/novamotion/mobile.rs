@@ -9,6 +9,14 @@ use serde_json::json;
 use crate::dock::PanelKind;
 use crate::{EffectcraftApp, panels};
 
+/// 1 once the font set is known to carry the `semibold` family the shell's theme installs
+/// (Inter SemiBold), so the heavier draws use the real face instead of the doubled draw.
+static SEMIBOLD: AtomicU8 = AtomicU8::new(0);
+
+fn semibold_family() -> egui::FontFamily {
+    egui::FontFamily::Name("semibold".into())
+}
+
 /// 0 Auto, 1 Phone, 2 Tablet, 3 Desktop (the original EffectCraft workspace).
 static LAYOUT: AtomicU8 = AtomicU8::new(0);
 /// 0 Auto-rotate, 1 Landscape, 2 Portrait.
@@ -223,12 +231,16 @@ fn font(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
-/// A heavier draw of the same text. The shell draws with the system font set, and replacing that
-/// set to add a bold family would take the Android fallbacks away from every glyph in the app, so
-/// the weight comes from drawing the run twice a fraction of a pixel apart instead.
+/// A heavier draw of the same text, in the real SemiBold face: the app's font set already carries
+/// Inter SemiBold as the `semibold` family, so the weight does not have to be faked by drawing the
+/// run twice. The doubled draw stays as the fallback for a frame whose set has no such family.
 fn bold_text(ui: &Ui, pos: egui::Pos2, align: Align2, text: &str, size: f32, col: Color32) {
-    ui.painter().text(pos2(pos.x + 0.7, pos.y), align, text, font(size), col);
-    ui.painter().text(pos, align, text, font(size), col);
+    if SEMIBOLD.load(Ordering::Relaxed) == 1 {
+        ui.painter().text(pos, align, text, FontId::new(size, semibold_family()), col);
+    } else {
+        ui.painter().text(pos2(pos.x + 0.7, pos.y), align, text, font(size), col);
+        ui.painter().text(pos, align, text, font(size), col);
+    }
 }
 
 /// A flat touch button; returns true when tapped.
@@ -649,6 +661,9 @@ fn run_with(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str, params: ser
 
 /// Draw the shell filling `full`.
 pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
+    // One lookup a frame: whether the theme's SemiBold family is in the font set this pass.
+    let semi = ui.ctx().fonts(|f| f.definitions().families.contains_key(&semibold_family()));
+    SEMIBOLD.store(if semi { 1 } else { 0 }, Ordering::Relaxed);
     let look = look_for(full);
     let p = pal(app);
     let phone = look == Look::Phone;
