@@ -1293,6 +1293,14 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     // 20dp down the window, so the card's 38dp offset is what puts the picture on 58; 56dp put it
     // 20dp low and dragged the sheet from 488 to 508 with it.
     let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 38.0), vec2(card_w, card_h));
+    {
+        static CARD_LOG: AtomicU8 = AtomicU8::new(0);
+        if CARD_LOG.load(Ordering::Relaxed) < 2 {
+            CARD_LOG.fetch_add(1, Ordering::Relaxed);
+            eprintln!("portrait card: body={:?} room={:.1} card={:?} tl_top={:.1} sheet_min={:.1} tl_h={:.1}",
+                body, room, card, card.max.y + 23.5, sheet_min, tl_h);
+        }
+    }
     ui.painter().rect_filled(card, 12.0, p.card);
     // Measured off r7-02: the drawing's picture runs 740 x 401 px (370 x 200 dp) inside the 748 px
     // card, so it is inset 2dp, not the 295/374 (79%) the card was giving it.
