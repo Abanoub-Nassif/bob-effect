@@ -2230,17 +2230,19 @@ fn layer_rows(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f3
         }
         let tick = Rect::from_center_size(pos2(rect.min.x + 7.0, rect.center().y), vec2(3.0, (row_h * 0.55).min(16.0)));
         ui.painter().rect_filled(tick, 1.5, Color32::from_rgb(hue.0, hue.1, hue.2));
-        // 12dp names in a 124dp column, so "Shape Layer 1" fits whole, as it does in the drawing.
+        // Measured off r7-02 at 2 px/dp: the drawing's names are 64px wide (32dp) where 12dp gave
+        // us 86px, so the column's names are 10dp, and the eye beside them is 18x12px against our
+        // 32x19 at 16dp.
         ui.painter().text(
             pos2(rect.min.x + 16.0, rect.center().y),
             Align2::LEFT_CENTER,
-            fit_text(name, rect.width() - 34.0, 12.0),
-            font(12.0),
+            fit_text(name, rect.width() - 34.0, 10.0),
+            font(10.0),
             p.text,
         );
         let eye = ui.interact(eye_r, egui::Id::new(("nova-leye", i)), Sense::click());
         eye.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(if *vis { "Hide layer" } else { "Show layer" })));
-        draw_icon(ui, if *vis { Ic::Eye } else { Ic::EyeOff }, eye_r.center(), 16.0, if *vis { p.dim } else { p.text });
+        draw_icon(ui, if *vis { Ic::Eye } else { Ic::EyeOff }, eye_r.center(), 9.5, if *vis { p.dim } else { p.text });
         if eye.clicked() {
             toggle = Some((id.0, !*vis));
         }
