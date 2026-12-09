@@ -1,7 +1,7 @@
 //! Bob Effect: a touch-first shell (phone and tablet looks) over the EffectCraft panels.
 //! Added by the Bob Effect builder; the engine and the panel bodies are unchanged.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
@@ -17,8 +17,6 @@ const INTER_BOLD: &[u8] = include_bytes!("Inter-Bold.ttf");
 static SEMIBOLD: AtomicU8 = AtomicU8::new(0);
 /// 1 once the font set is known to carry the shell's own `bold` family.
 static BOLD_FACE: AtomicU8 = AtomicU8::new(0);
-/// Set when the bold family has been asked for, so the font set is rebuilt once and not every pass.
-static BOLD_ASKED: AtomicBool = AtomicBool::new(false);
 
 fn semibold_family() -> egui::FontFamily {
     egui::FontFamily::Name("semibold".into())
@@ -28,7 +26,7 @@ fn bold_family() -> egui::FontFamily {
     egui::FontFamily::Name("bold".into())
 }
 
-/// Add Inter Bold in front of the theme's own faces as a `bold` family, once. Everything the set
+/// Add Inter Bold in front of the theme's own faces as a `bold` family. Everything the set
 /// already had stays behind it, so a glyph Inter has no shape for still falls back as before.
 fn install_bold_face(ctx: &egui::Context) {
     let (have, ours) = ctx.fonts(|f| {
@@ -36,18 +34,12 @@ fn install_bold_face(ctx: &egui::Context) {
         (d.families.contains_key(&bold_family()), d.font_data.contains_key("inter-bold"))
     });
     BOLD_FACE.store(if have { 1 } else { 0 }, Ordering::Relaxed);
-    if have {
-        // The family is in this set. Re-arm, so a font set installed later (the runtime font
-        // import calls set_fonts) gets the face added back instead of leaving every heavy draw
-        // on the fallback for the rest of the session.
-        BOLD_ASKED.store(false, Ordering::Relaxed);
-        return;
-    }
-    // Our own install has not reached this font set yet: wait for it, do not ask twice.
-    if ours {
-        return;
-    }
-    if BOLD_ASKED.swap(true, Ordering::Relaxed) {
+    // `have`: the family is in this set, so there is nothing to add. `ours`: the face is already in
+    // this set and only its rebuild is still pending, so wait for it instead of queueing another.
+    // Neither: this font set is new, which is what the runtime font import's set_fonts looks like,
+    // so the face goes back in. There is no once-only flag here on purpose: one that is set and
+    // never cleared is how a replaced font set ended up without the face for the rest of a session.
+    if have || ours {
         return;
     }
     let mut defs = ctx.fonts(|f| f.definitions().clone());
