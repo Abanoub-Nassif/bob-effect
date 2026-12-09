@@ -764,6 +764,18 @@ static BOOT_HOME: AtomicBool = AtomicBool::new(true);
 /// what it costs on a desktop while the device has a fraction of the power.
 static PREVIEW_FAST: AtomicBool = AtomicBool::new(true);
 
+/// Diagnostics in a release build: five taps on the version line switch on the frame counter and the
+/// Debug log row, so the phone he holds reports what the build he uses actually manages. Nothing on
+/// screen says they exist until they are on.
+static DIAG: AtomicBool = AtomicBool::new(false);
+static DIAG_TAPS: AtomicU32 = AtomicU32::new(0);
+
+/// Whether the frame counter and the Debug log row are on: always in a debug build, and in a release
+/// build once the version line was tapped five times.
+fn diag_on() -> bool {
+    cfg!(debug_assertions) || DIAG.load(Ordering::Relaxed)
+}
+
 /// Put the engine's preview quality where [`PREVIEW_FAST`] says. The engine owns both switches
 /// (Fast Previews, and stepping the resolution down on a play that cannot keep up); the shell only
 /// picks them, so this is not a second renderer with its own idea of the frame.
@@ -788,7 +800,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     // Frame timing, for the debug build's log: what this device actually manages, so a performance
     // claim is measured rather than guessed. One line every 60 frames, in the same log the taps go
     // to, and nothing at all in a release build.
-    if cfg!(debug_assertions) {
+    if diag_on() {
         static FRAMES: AtomicU32 = AtomicU32::new(0);
         let dt = ui.ctx().input(|i| i.stable_dt).clamp(0.0, 1.0);
         let n = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
@@ -4389,14 +4401,24 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                 }
             }
             ui.add_space(14.0);
-            let (fr, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
-            ui.painter().text(
-                pos2(fr.min.x + 2.0, fr.min.y + 6.0),
-                Align2::LEFT_TOP,
-                format!("{APP_NAME} {APP_VERSION} · free · no account"),
-                font(T_LABEL),
-                p.dim,
-            );
+            let (fr, fresp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+            fresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Version")));
+            let mut line = format!("{APP_NAME} {APP_VERSION} · free · no account");
+            if diag_on() {
+                line.push_str(" · diagnostics on");
+            }
+            ui.painter().text(pos2(fr.min.x + 2.0, fr.min.y + 6.0), Align2::LEFT_TOP, line, font(T_LABEL), p.dim);
+            // Five taps here switch the diagnostics on. They are not a setting to browse: the line
+            // keeps saying the version, and only then says so out loud.
+            if fresp.clicked() {
+                let n = DIAG_TAPS.fetch_add(1, Ordering::Relaxed) + 1;
+                if n >= 5 {
+                    DIAG_TAPS.store(0, Ordering::Relaxed);
+                    if !DIAG.swap(true, Ordering::Relaxed) {
+                        note("diagnostics on");
+                    }
+                }
+            }
             ui.add_space(16.0);
         });
     if let Some(page) = go_page {
@@ -4586,7 +4608,7 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             apply_preview_quality(app);
         }
         ui.label("Fast drops the preview's resolution while you drag or while a play cannot keep up, and comes back to full when the preview is still. The export is never affected.");
-        if cfg!(debug_assertions) {
+        if diag_on() {
             let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
             if tap(ui, "debuglog", rr, "Debug log", false, p, 13.0) {
                 PAGE.store(P_DEBUG, Ordering::Relaxed);
@@ -6191,6 +6213,41 @@ mod nova_shell {
         hz.state_mut().ui.viewer.interacting = false;
         assert!((drag_full - still_full).abs() < 1e-6, "Full renders a drag at {drag_full:.3} against {still_full:.3}");
         PREVIEW_FAST.store(true, Ordering::Relaxed);
+        LAYOUT.store(0, Ordering::Relaxed);
+    }
+
+    /// Five taps on the version line switch the diagnostics on in a release build: the frame counter
+    /// and the Debug log row, in the build he actually uses, so his phone can report its own numbers.
+    #[test]
+    fn version_line_turns_diagnostics_on() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        TOUCH.store(true, Ordering::Relaxed);
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        PANEL_OPEN.store(0, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        TOOL_SHEET.store(0, Ordering::Relaxed);
+        BOOT_HOME.store(true, Ordering::Relaxed);
+        DIAG.store(false, Ordering::Relaxed);
+        DIAG_TAPS.store(0, Ordering::Relaxed);
+        let mut hz = app(360.0, 800.0);
+        hz.run_steps(4);
+        assert!(!DIAG.load(Ordering::Relaxed), "the diagnostics started on");
+        for _ in 0..4 {
+            click(&mut hz, "Version");
+        }
+        hz.run_steps(2);
+        assert!(!DIAG.load(Ordering::Relaxed), "four taps switched the diagnostics on");
+        click(&mut hz, "Version");
+        hz.run_steps(2);
+        assert!(DIAG.load(Ordering::Relaxed), "five taps on the version line left the diagnostics off");
+        eprintln!("diagnostics: on after five taps on the version line");
+        tap_log("[dev-720x1600] diagnostics: on after five taps on the version line");
+        click_if(&mut hz, "Settings");
+        hz.run_steps(3);
+        assert!(has(&hz, "Debug log"), "the Debug log row did not appear with the diagnostics on");
+        shot(&mut hz, "dev-720x1600-settings-diagnostics");
+        DIAG.store(false, Ordering::Relaxed);
+        DIAG_TAPS.store(0, Ordering::Relaxed);
         LAYOUT.store(0, Ordering::Relaxed);
     }
 }
