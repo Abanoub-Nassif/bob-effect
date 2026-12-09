@@ -1110,8 +1110,11 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     let shown = fit_text(&name, (room * 0.8).max(40.0), T_TITLE);
     if portrait {
         // Two lines in the 47dp bar: the name, then the size and length under it, both from x48.
-        ui.painter().text(pos2(left, bar.min.y + 9.0), Align2::LEFT_TOP, &shown, font(16.0), p.text);
-        ui.painter().text(pos2(left, bar.min.y + 28.0), Align2::LEFT_TOP, fit_text(&meta, room, T_LABEL), font(11.0), p.dim);
+        // Measured off r7-02: the drawing's name is 23px of ink over 157 wide where 16dp gave
+        // 31 over 245, so 12dp and bold; its meta is 13px of ink where 11dp gave 16, so 9dp,
+        // sitting 6px higher.
+        bold_text(ui, pos2(left, bar.min.y + 10.0), Align2::LEFT_TOP, &shown, 12.0, p.text);
+        ui.painter().text(pos2(left, bar.min.y + 25.5), Align2::LEFT_TOP, fit_text(&meta, room, 9.0), font(9.0), p.dim);
     } else {
         // The drawing's name is the same size as ours but carries 671 and 641 ink pixels against
         // our 533 and 507, so it is the weight that differs. Its meta line is 16px of ink where
