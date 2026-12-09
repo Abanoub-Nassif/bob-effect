@@ -272,7 +272,14 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG="logs/$APP-$MODE-$STAMP.log"
 cd "$ANDROID_DIR"
 
-APP_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
+# A version this repo states itself wins over the upstream one it forked from: without that, a
+# build here carries the same version as the upstream release and the About dialog and the in-app
+# updater cannot tell the two apart.
+if [[ -s "$ROOT/VERSION" ]]; then
+    APP_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+else
+    APP_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
+fi
 # One version everywhere: the About dialog, the APK's versionName and the update check.
 BUILDER_VERSION="$APP_VERSION"
 

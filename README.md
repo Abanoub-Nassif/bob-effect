@@ -49,9 +49,9 @@ From the current build. It has not been run on a real phone yet.
 
 ## Install
 
-Download the APK from [Releases](../../releases/latest): **Bob Effect 0.26.0** (`BobEffect-0.26.0.apk`, about 209 MB, Android 9 or newer). Allow "install from this source" when Android asks, then install.
+The current build is **Bob Effect 0.26.1** (`BobEffect-0.26.1.apk`, about 209 MB, Android 9 or newer). It is still a draft preview, so there is no `latest` link yet: open [Releases](../../releases) while signed in to this repo and download the draft there. Allow "install from this source" when Android asks, then install.
 
-Every build from now on is published on that same Releases page.
+A build moves onto that same Releases page once it has passed review.
 
 ## What this repo contains
 

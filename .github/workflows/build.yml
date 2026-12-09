@@ -46,6 +46,10 @@ jobs:
           sudo docker image prune --all --force || true
           df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The workflow needs contents: write for the draft release below, and checkout would
+          # otherwise leave that token in .git/config for every later step, build included.
+          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: '21' }
       - name: Check the pinned sources
@@ -161,7 +165,8 @@ jobs:
           for f in "$apk_dir"/*.apk; do
             [ -f "$f" ] || continue
             found=1
-            gh release create "build-${{ github.run_id }}" --draft --title "build ${{ github.run_id }}" --notes "build ${{ github.sha }}" "$f" && echo "draft holds $f"
+            gh release create "build-${{ github.run_id }}" --draft --title "build ${{ github.run_id }}" --notes "build ${{ github.sha }}" "$f" || exit 1
+            echo "draft holds $f"
           done
           # A step that found nothing must not pass: an empty handoff is how this run lost its APK.
           [ "$found" = "1" ] || { echo "no APK in $apk_dir"; exit 1; }

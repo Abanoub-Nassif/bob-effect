@@ -31,9 +31,23 @@ fn bold_family() -> egui::FontFamily {
 /// Add Inter Bold in front of the theme's own faces as a `bold` family, once. Everything the set
 /// already had stays behind it, so a glyph Inter has no shape for still falls back as before.
 fn install_bold_face(ctx: &egui::Context) {
-    let have = ctx.fonts(|f| f.definitions().families.contains_key(&bold_family()));
+    let (have, ours) = ctx.fonts(|f| {
+        let d = f.definitions();
+        (d.families.contains_key(&bold_family()), d.font_data.contains_key("inter-bold"))
+    });
     BOLD_FACE.store(if have { 1 } else { 0 }, Ordering::Relaxed);
-    if have || BOLD_ASKED.swap(true, Ordering::Relaxed) {
+    if have {
+        // The family is in this set. Re-arm, so a font set installed later (the runtime font
+        // import calls set_fonts) gets the face added back instead of leaving every heavy draw
+        // on the fallback for the rest of the session.
+        BOLD_ASKED.store(false, Ordering::Relaxed);
+        return;
+    }
+    // Our own install has not reached this font set yet: wait for it, do not ask twice.
+    if ours {
+        return;
+    }
+    if BOLD_ASKED.swap(true, Ordering::Relaxed) {
         return;
     }
     let mut defs = ctx.fonts(|f| f.definitions().clone());
@@ -774,7 +788,6 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // binds where the row is tall enough for it.
     let d = 36.0_f32.min(r.height() - 2.0).max(16.0);
     let play = Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d));
-    eprintln!("mockup fixture: screen={:?} play row rect={:?} d={} circle={:?}", ui.max_rect(), r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
     let label = if playing { "Pause" } else { "Play" };
     let resp = ui.interact(play, egui::Id::new(("nova", "play")), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
@@ -1110,7 +1123,10 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     // The drawing's Export is set in the heavy face: measured off r7-02 its word runs 68px (34dp)
     // where the same face drawn regular gives 65px, and it is the one label in the bar drawn bold.
     // Its word also starts 7px further right than ours; the weight is this change, not the offset.
-    ui.painter().text(pos2(er.min.x + label_dx, cy), Align2::LEFT_CENTER, "Export", FontId::new(label_sz, bold_family()), Color32::WHITE);
+    // Through the same ladder as every other heavy draw: Inter Bold where this font set carries
+    // the family, the theme's SemiBold where it does not, the doubled draw where it carries
+    // neither. Drawing the family directly panics epaint on any frame where it is not bound.
+    bold_text(ui, pos2(er.min.x + label_dx, cy), Align2::LEFT_CENTER, "Export", label_sz, Color32::WHITE);
     if eresp.clicked() {
         PAGE.store(P_EXPORT, Ordering::Relaxed);
     }
@@ -1356,14 +1372,6 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     // 20dp down the window, so the card's 38dp offset is what puts the picture on 58; 56dp put it
     // 20dp low and dragged the sheet from 488 to 508 with it.
     let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 10.0), vec2(card_w, card_h));
-    {
-        static CARD_LOG: AtomicU8 = AtomicU8::new(0);
-        if open && (w - 390.0).abs() < 0.5 && CARD_LOG.load(Ordering::Relaxed) < 1 {
-            CARD_LOG.fetch_add(1, Ordering::Relaxed);
-            eprintln!("portrait card: body={:?} room={:.1} card={:?} tl_top={:.1} sheet_min={:.1} tl_h={:.1}",
-                body, room, card, card.max.y + 2.5, sheet_min, tl_h);
-        }
-    }
     ui.painter().rect_filled(card, 12.0, p.card);
     // Measured off r7-02: the drawing's picture runs 740 x 401 px (370 x 200 dp) inside the 748 px
     // card, so it is inset 2dp, not the 295/374 (79%) the card was giving it.
@@ -1511,15 +1519,6 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         // The 4dp the name and chips moved up goes back here, so the page below keeps its place.
         top += 41.0;
         let body = Rect::from_min_max(pos2(sheet.min.x, top), pos2(sheet.max.x, strip.min.y - 4.0));
-        // The drawing's first card starts 19px under the chip row; ours starts 101px under it, so
-        // print the rects once to see which of them is the one that is low.
-        {
-            static SHEET_LOG: AtomicU8 = AtomicU8::new(0);
-            if SHEET_LOG.load(Ordering::Relaxed) < 2 {
-                SHEET_LOG.fetch_add(1, Ordering::Relaxed);
-                eprintln!("sheet: chips_top={:.1} body_top={:.1} sheet_top={:.1}", top - 37.0, top, sheet.min.y);
-            }
-        }
         if body.height() > 8.0 {
             // A long page (the transform list is taller than any sheet) scrolls under the strip
             // instead of drawing past it.
@@ -1637,18 +1636,6 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     // the picture taking its settled size and the band living on what is left.
     let band_h = if focus { 0.0 } else { TL_H_LAND.min((body.height() - 60.0).max(64.0)) };
     // The drawing's band is 163dp starting at y=514; ours measured 129dp starting at 582. The
-    // clamp above would only give 129 if body.height() were 189, which the caller's 360 guard
-    // rules out, so print the rect and the result once to see which number is real.
-    {
-        static BAND_LOG: AtomicU8 = AtomicU8::new(0);
-        if BAND_LOG.load(Ordering::Relaxed) < 2 {
-            BAND_LOG.fetch_add(1, Ordering::Relaxed);
-            eprintln!(
-                "band: body=({:.1},{:.1})-({:.1},{:.1}) h={:.1} band_h={:.1} focus={}",
-                body.min.x, body.min.y, body.max.x, body.max.y, body.height(), band_h, focus
-            );
-        }
-    }
     let room = (body.height() - band_h - if focus { TRANSPORT_H + 8.0 } else { 0.0 }).max(48.0);
     let mut fh = FRAME_H.min(room);
     let mut fw = (fh * ratio).min(FRAME_W).min((stage_w - 16.0).max(40.0));
@@ -1683,7 +1670,6 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
             0.0,
             Color32::from_rgb(30, 32, 36),
         );
-        eprintln!("mockup fixture: screen={:?} transport strip={:?} frame={:?} band={:?}", ui.max_rect(), transport, frame, band);
         play_row(app, ui, transport, p);
         let rows_top = TL_RULER + TL_GAP;
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
