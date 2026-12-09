@@ -2724,12 +2724,14 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             // because the card's own top is a pixel high, so the content carries the difference.
             let cy = rect.center().y + 0.75;
             ui.painter().text(pos2(rect.min.x + 11.5, cy), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
-            let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, cy - 12.0), vec2(76.0, 24.0));
+            // Measured off r7-02: the drawing's value pill is 141x43px (70.5x21.5dp) of (34,38,48)
+            // with 11.6dp of value text; ours was 76x24 with 13dp text.
+            let pill = Rect::from_min_size(pos2(rect.max.x - 82.5, cy - 10.75), vec2(70.5, 21.5));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled, a step lighter than the card, not outlined.
-            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { Color32::from_rgb(63, 67, 78) } else { Color32::from_rgb(51, 54, 63) });
-            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
+            ui.painter().rect_filled(pill, 12.0, if resp.hovered() { Color32::from_rgb(48, 53, 64) } else { Color32::from_rgb(34, 38, 48) });
+            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(11.6), p.text);
             if resp.dragged() {
                 let step = ((hi - lo) / 200.0).max(0.0001);
                 return Some((v + resp.drag_delta().x as f64 * step).clamp(lo, hi));
@@ -2747,7 +2749,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             ui.painter().rect_filled(rect, 10.0, p.card);
             let cy = rect.center().y + 0.75;
             ui.painter().text(pos2(rect.min.x + 11.5, cy), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
-            let pill = Rect::from_min_size(pos2(rect.max.x - 82.0, cy - 12.0), vec2(74.0, 24.0));
+            let pill = Rect::from_min_size(pos2(rect.max.x - 82.5, cy - 10.75), vec2(70.5, 21.5));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled, a step lighter than the card, not outlined.
@@ -2755,7 +2757,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             // that way, so the row asks for it.
             let base = if accent { p.accent.gamma_multiply(0.55) } else { p.line };
             ui.painter().rect_filled(pill, 12.0, if resp.hovered() { base.gamma_multiply(1.25) } else { base });
-            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(13.0), p.text);
+            ui.painter().text(pos2(pill.max.x - 10.0, pill.center().y), Align2::RIGHT_CENTER, &shown, font(11.6), p.text);
             if resp.dragged() {
                 let d = resp.drag_delta();
                 let s1 = ((hi1 - lo1) / 200.0).max(0.0001);
@@ -2789,8 +2791,10 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             edits.push(("transform/opacity", json!(no)));
         }
         {
-            let (rr, _) = ui.allocate_exact_size(vec2(w, 52.0), Sense::hover());
-            ui.add_space(6.0);
+            // Measured off r7-02: the Blend mode card is 64px (32dp) like the rows above it, on
+            // the same 40dp pitch; ours was 52dp and stood 33px taller than the drawing's.
+            let (rr, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
+            ui.add_space(4.0);
             if state_row(ui, "blend", rr, "Blend mode", &blend, true, p) {
                 blend_next = true;
             }
@@ -3097,10 +3101,12 @@ fn fx_collect(g: &effectcraft_engine::project::PropGroup, depth: usize, out: &mu
 fn state_row(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, on: bool, p: &Pal) -> bool {
     ui.painter().rect_filled(r, 12.0, p.card);
     ui.painter().with_clip_rect(Rect::from_min_max(r.min, pos2(r.max.x - 96.0, r.max.y))).text(pos2(r.min.x + 11.5, r.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
-    let pill = Rect::from_min_size(pos2(r.max.x - 86.0, r.center().y - 13.0), vec2(74.0, 26.0));
+    // Measured off r7-02: the drawing's state pill is 110x30px (55x15dp) of (34,38,48), ours
+    // 137x52 of (51,54,63).
+    let pill = Rect::from_min_size(pos2(r.max.x - 70.0, r.center().y - 7.5), vec2(55.0, 15.0));
     let resp = ui.interact(r, egui::Id::new(("nova-row", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("{name}: {shown}"))));
-    ui.painter().rect_filled(pill, 13.0, Color32::from_rgb(51, 54, 63));
+    ui.painter().rect_filled(pill, 7.5, Color32::from_rgb(34, 38, 48));
     ui.painter().text(pill.center(), Align2::CENTER_CENTER, shown, font(11.5), if on { Color32::WHITE } else { p.dim });
     resp.clicked()
 }
