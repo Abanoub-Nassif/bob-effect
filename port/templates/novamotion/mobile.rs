@@ -116,6 +116,9 @@ const P_COMMANDS: u8 = 10;
 /// The dock's home: the list of property sections for the selected layer.
 const P_DOCK: u8 = 11;
 const P_CLIP: u8 = 12;
+/// The debug build's tap log: every control pressed and every command's result, in one place the
+/// user can copy out and send back.
+const P_DEBUG: u8 = 13;
 
 /// The Text panel's colour swatches: white, black, red, orange, green, blue.
 const TEXT_SWATCHES: [(&str, [u8; 3]); 6] = [
@@ -299,7 +302,11 @@ fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32
     ui.painter().rect_filled(r.shrink(2.0), 10.0, fill);
     let col = if on { p.accent } else { p.text };
     ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(size), col);
-    resp.clicked()
+    let hit = resp.clicked();
+    if hit {
+        note(format!("tap {label}"));
+    }
+    hit
 }
 
 /// The sheet's tab-row chip. Measured off r7-02: the open chip's pill is 60px (30dp) tall, filled
@@ -657,6 +664,9 @@ fn nav_tab(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, on: bool, p: &Pa
 fn icon_btn(ui: &mut Ui, id: &str, r: Rect, label: &str, ic: Ic, filled: bool, p: &Pal) -> bool {
     let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    if resp.clicked() {
+        note(format!("tap {label}"));
+    }
     let rad = r.height().min(r.width()) * 0.42;
     if filled {
         let fill = if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.8) } else { p.accent };
@@ -702,9 +712,30 @@ fn run(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str) {
 /// Run a command with parameters. The timeline's own buttons name the selected layers, so a
 /// Project panel that happens to hold the focus cannot redirect them to a project item.
 fn run_with(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str, params: serde_json::Value) {
-    if let Err(e) = crate::menus::invoke(app, ctx, id, params) {
-        app.ui.status = e;
+    match crate::menus::invoke(app, ctx, id, params) {
+        Err(e) => {
+            note(format!("command {id} -> error: {e}"));
+            app.ui.status = e;
+        }
+        Ok(_) => note(format!("command {id} -> ok")),
     }
+}
+
+/// Every control pressed and every command's result, in order, for the debug build's log page.
+/// Capped, so a long session cannot grow without bound.
+static LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note(line: impl Into<String>) {
+    if let Ok(mut l) = LOG.lock() {
+        if l.len() >= 400 {
+            l.remove(0);
+        }
+        l.push(line.into());
+    }
+}
+
+fn log_text() -> String {
+    LOG.lock().map(|l| l.join("\n")).unwrap_or_default()
 }
 
 /// Set while the app has not left the home screen yet. The engine starts a session on the editor
@@ -750,6 +781,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
             P_ABOUT => about_page(app, ui, body, &p),
             P_EXPORT => export_page(app, ui, body, &p),
             P_COMMANDS => commands_page(app, ui, body, &p),
+            P_DEBUG => debug_page(app, ui, body, &p),
             _ => home(app, ui, body, &p, phone),
         }
     }
@@ -4475,6 +4507,12 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         if !cfg!(target_os = "android") {
             ui.label("Desktop layout is the full EffectCraft workspace with docked panels. Use it with a keyboard and mouse.");
         }
+        if cfg!(debug_assertions) {
+            let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+            if tap(ui, "debuglog", rr, "Debug log", false, p, 13.0) {
+                PAGE.store(P_DEBUG, Ordering::Relaxed);
+            }
+        }
         ui.add_space(12.0);
         crate::android_fullscreen::ui(ui);
     });
@@ -4591,6 +4629,28 @@ fn commands_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
             Err(e) => app.ui.status = e,
         }
     }
+}
+
+/// The debug build's log: what was pressed and what each command answered. Copy all puts the whole
+/// run on the clipboard in one go, so it can be pasted into a message instead of photographed.
+fn debug_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
+    let _ = app;
+    page_frame(ui, body, p, "Debug log", |ui| {
+        let all = log_text();
+        let (br, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+        if tap(ui, "copy-log", br, "Copy all", false, p, 13.0) {
+            ui.ctx().copy_text(if all.is_empty() { "(nothing logged yet)".to_string() } else { all.clone() });
+        }
+        if all.is_empty() {
+            ui.label("Nothing pressed yet in this session.");
+            return;
+        }
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for line in all.lines() {
+                ui.label(egui::RichText::new(line).monospace().size(11.0).color(p.text));
+            }
+        });
+    });
 }
 
 /// The + sheet: things to add to the current composition, 3D objects first, as big tiles.
