@@ -1473,7 +1473,10 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         ("Properties", P_EDIT, Ic::Text),
         ("More", P_MORE, Ic::Brush),
     ];
-    let fab = Rect::from_center_size(pos2(strip.max.x - 34.0, strip.center().y), vec2(38.0, 38.0));
+    // Measured off r7-02: the drawing's add button is a 72px (36dp) rounded square, radius about
+    // 18px, with its right edge 29px from the frame. icon_btn draws a circle of 0.84 of the box,
+    // which read as a 64px circle.
+    let fab = Rect::from_center_size(pos2(strip.max.x - 32.25, strip.center().y), vec2(38.0, 38.0));
     let room = strip.width() - 76.0;
     let w = room / items.len() as f32;
     for (i, (label, pg, ic)) in items.iter().enumerate() {
@@ -1485,8 +1488,15 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
             PANEL_OPEN.store(1, Ordering::Relaxed);
         }
     }
-    if icon_btn(ui, "strip-add", fab, "Add a layer", Ic::Plus, true, p) {
-        SHEET.store(1, Ordering::Relaxed);
+    {
+        let resp = ui.interact(fab, egui::Id::new(("nova", "strip-add")), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Add a layer")));
+        let fill = if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent };
+        ui.painter().rect_filled(fab.shrink(1.0), 9.0, fill);
+        draw_icon(ui, Ic::Plus, fab.center(), 13.0, Color32::WHITE);
+        if resp.clicked() {
+            SHEET.store(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -2691,8 +2701,8 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         // right. No sliders: dragging the pill sideways changes the value, the same gesture the
         // number boxes use, so the row is a control and not a readout.
         let mut row = |ui: &mut Ui, id: &str, name: &str, shown: String, v: f64, lo: f64, hi: f64| -> Option<f64> {
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-            ui.add_space(2.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
+            ui.add_space(4.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
             ui.painter().text(pos2(rect.min.x + 11.5, rect.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
             let pill = Rect::from_min_size(pos2(rect.max.x - 84.0, rect.center().y - 12.0), vec2(76.0, 24.0));
@@ -2713,8 +2723,8 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             // Measured off r7-02 at the 2 px/dp both images share: the drawing's cards are 64px
             // (32dp) with a 16px (8dp) gap on an 80px (40dp) pitch. Our 34dp card measured 68px
             // and ate 4px of the gap; the 4dp here plus egui's 4dp item spacing makes the 40dp step.
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-            ui.add_space(2.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
+            ui.add_space(4.0);
             ui.painter().rect_filled(rect, 10.0, p.card);
             ui.painter().text(pos2(rect.min.x + 11.5, rect.center().y), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
             let pill = Rect::from_min_size(pos2(rect.max.x - 82.0, rect.center().y - 12.0), vec2(74.0, 24.0));
