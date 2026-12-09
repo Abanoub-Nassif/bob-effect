@@ -6047,6 +6047,46 @@ mod nova_shell {
         TOOL_SHEET.store(0, Ordering::Relaxed);
     }
 
+    /// The user's first complaint: a layer's time could be seen but not set. This drags the In
+    /// point row and reads the clip back, so the control is proven to write the engine's timing
+    /// command rather than only drawing a number.
+    #[test]
+    fn timing_rows_trim_the_clip() {
+        LAYOUT.store(1, Ordering::Relaxed);
+        TOUCH.store(true, Ordering::Relaxed);
+        PAGE.store(P_EDIT, Ordering::Relaxed);
+        PANEL_OPEN.store(1, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        TOOL_SHEET.store(0, Ordering::Relaxed);
+        BOOT_HOME.store(false, Ordering::Relaxed);
+        let mut hz = app(360.0, 800.0);
+        hz.state_mut().ui.start_screen = false;
+        if let Some(lid) = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.id.0)) {
+            hz.state_mut().session.state.selected_layers = vec![effectcraft_engine::project::LayerId(lid)];
+        }
+        hz.run_steps(8);
+        // The timing rows sit under the transform rows, inside the sheet's scroll area.
+        scroll(&mut hz, pos2(180.0, 620.0), -220.0, 4);
+        hz.run_steps(6);
+        shot(&mut hz, "dev-720x1600-timing-rows");
+        let before = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| (l.in_point.seconds(), l.out_point.seconds())));
+        let at = hz.query_all_by_label("nova:Slider: In point").last().map(|n| n.rect().center());
+        let Some(at) = at else {
+            panic!("no In point row after scrolling; status {:?}", hz.state().ui.status);
+        };
+        drag(&mut hz, at, at + vec2(48.0, 0.0), 6);
+        hz.run_steps(6);
+        let after = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| (l.in_point.seconds(), l.out_point.seconds())));
+        eprintln!("timing rows: before {before:?} after {after:?} status {:?}", hz.state().ui.status);
+        let (b, a) = (before.expect("a layer"), after.expect("a layer"));
+        assert!(a.0 > b.0 + 0.05, "dragging In point did not move the clip's in point: {b:?} -> {a:?}");
+        assert!(a.0 < a.1, "the in point crossed the out point: {a:?}");
+        tap_log(&format!("[dev-720x1600] In point drag: {:.2}s -> {:.2}s", b.0, a.0));
+        LAYOUT.store(0, Ordering::Relaxed);
+        TOUCH.store(cfg!(target_os = "android"), Ordering::Relaxed);
+        PANEL_OPEN.store(0, Ordering::Relaxed);
+    }
+
     /// The debug build's log page: press a couple of controls, then read back what was recorded.
     #[test]
     fn debug_log_page() {
