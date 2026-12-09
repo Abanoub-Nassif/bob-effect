@@ -100,9 +100,13 @@ jobs:
           # here and leaves the unsigned APK in output/, which the draft-release step below
           # collects and which is then signed outside CI with the same key. A build without a
           # keystore is never a deliverable on its own: an unsigned APK cannot be installed.
+          # The app tree sits in port/ in this repo, so the build writes port/output; a repo
+          # whose root is the app tree writes output/. Resolve it once, before anything reads it.
+          apk_dir=output
+          [ -d "$apk_dir" ] || apk_dir=port/output
           if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ]; then
-            echo "no signing secrets in this repo: output/ holds the unsigned APK, sign it outside CI"
-            ls -la output
+            echo "no signing secrets in this repo: $apk_dir holds the unsigned APK, sign it outside CI"
+            ls -la "$apk_dir"
             exit 0
           fi
           apksigner_bin=""
@@ -115,12 +119,12 @@ jobs:
           ks="$RUNNER_TEMP/release.jks"
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
           chmod 600 "$ks"
-          mapfile -t apks < <(ls output/*.apk 2>/dev/null || true)
-          [ "${#apks[@]}" = "1" ] || { echo "expected exactly one APK in output/, found ${#apks[@]}"; ls -la output; exit 1; }
+          mapfile -t apks < <(ls "$apk_dir"/*.apk 2>/dev/null || true)
+          [ "${#apks[@]}" = "1" ] || { echo "expected exactly one APK in $apk_dir, found ${#apks[@]}"; ls -la "$apk_dir"; exit 1; }
           apk="${apks[0]}"
           ver="$(basename "$apk" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]' | head -n1)"
           [ -n "$ver" ] || { echo "could not read the version from $(basename "$apk")"; exit 1; }
-          out="output/BobEffect-$ver.apk"
+          out="$apk_dir/BobEffect-$ver.apk"
           "$apksigner_bin" sign --ks "$ks" --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEYSTORE_PASSWORD" \
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
             --ks-key-alias novamotion --out "$out" "$apk"
@@ -136,9 +140,9 @@ jobs:
           "$apksigner_bin" verify --verbose "$out" > /tmp/verify.txt || { echo "apksigner verify failed on the signed APK"; cat /tmp/verify.txt; exit 1; }
           signers="$(grep -Eo 'certificate DN: .*' /tmp/certs.txt | sort -u | wc -l)"
           [ "$signers" = "1" ] || { echo "expected exactly one signing certificate, found $signers"; cat /tmp/certs.txt; exit 1; }
-          [ "$(ls output/*.apk | wc -l)" = "1" ] || { echo "output/ holds more than the signed APK"; ls -la output; exit 1; }
+          [ "$(ls "$apk_dir"/*.apk | wc -l)" = "1" ] || { echo "$apk_dir holds more than the signed APK"; ls -la "$apk_dir"; exit 1; }
           rm -f "$ks"
-          ls -la output
+          ls -la "$apk_dir"
       # The signed APK stays on the runner: it is built and verified above, and publishing it is
       # a deliberate step, not something every run does. A public repo's artifacts are open to
       # everyone, so an uploaded APK would publish every build.
@@ -150,11 +154,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la output || true
-          for f in output/*.apk; do
+          apk_dir=output
+          [ -d "$apk_dir" ] || apk_dir=port/output
+          ls -la "$apk_dir" || true
+          found=0
+          for f in "$apk_dir"/*.apk; do
             [ -f "$f" ] || continue
+            found=1
             gh release create "build-${{ github.run_id }}" --draft --title "build ${{ github.run_id }}" --notes "build ${{ github.sha }}" "$f" && echo "draft holds $f"
           done
+          # A step that found nothing must not pass: an empty handoff is how this run lost its APK.
+          [ "$found" = "1" ] || { echo "no APK in $apk_dir"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
