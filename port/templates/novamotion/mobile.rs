@@ -1087,11 +1087,13 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     // Back, then the project's name with its size and length on the same line.
     // Measured off r7-01 and r7-02: the back chevron's ink sits at x51-63 in both, a 27dp centre,
     // where ours sat at 26-36, and the name starts at 114 (54dp landscape, 57 portrait), not 70.
-    let br = Rect::from_center_size(pos2(bar.min.x + 27.0, cy), vec2(24.0, 24.0));
+    // The drawing's chevron is 13x24px of ink; icon_btn scales its glyph off the button's side,
+    // so the back button carries a 34dp box to reach it, and the name's gap absorbs the rest.
+    let br = Rect::from_center_size(pos2(bar.min.x + 27.5, cy), vec2(34.0, 34.0));
     if icon_btn(ui, "back", br, "< Back", Ic::Back, false, p) {
         back_home(app);
     }
-    let left = br.max.x + if portrait { 18.0 } else { 15.0 };
+    let left = br.max.x + if portrait { 12.0 } else { 9.0 };
     let name = app
         .session
         .active_comp_id()
@@ -1394,7 +1396,9 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         // wide there and More 105. Equal pills put Transform at 126 and left 25px gaps.
         const CHIP_SIZE: f32 = 11.2;
         let shown = if tight { 0 } else { chips.len() };
-        let gap = 6.75_f32;
+        // The pill is drawn 2dp inside its rect, so a 6.75dp gap measured as 22px on screen
+        // against the drawing's 17; 4.5dp lands the gaps and 11dp the left edge at 26.
+        let gap = 4.5_f32;
         let pad = 26.5_f32;
         let mut widths: Vec<f32> = chips
             .iter()
@@ -1409,7 +1413,7 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
                 *w = (*w * k).max(30.0);
             }
         }
-        let mut x = sheet.min.x + 13.0;
+        let mut x = sheet.min.x + 11.0;
         static EDIT_CHIP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
         for (ci, (label, pg, tab, drow)) in chips.into_iter().take(shown).enumerate() {
             // Transform and Keyframes share a page and a tab, so the chip that was tapped is what
