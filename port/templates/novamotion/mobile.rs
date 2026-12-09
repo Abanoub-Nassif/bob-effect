@@ -6020,6 +6020,7 @@ mod nova_shell {
             PANEL_OPEN.store(0, Ordering::Relaxed);
             SHEET.store(0, Ordering::Relaxed);
             TOOL_SHEET.store(0, Ordering::Relaxed);
+            EDIT_TAB.store(0, Ordering::Relaxed);
             // The launch flag, as a launch leaves it: armed for the first frame only.
             BOOT_HOME.store(true, Ordering::Relaxed);
             // A fresh launch opens on home, not in the editor.
@@ -6071,6 +6072,8 @@ mod nova_shell {
         PANEL_OPEN.store(1, Ordering::Relaxed);
         SHEET.store(0, Ordering::Relaxed);
         TOOL_SHEET.store(0, Ordering::Relaxed);
+        // The sheet's tab is a shared static as well: another test leaves it on Text.
+        EDIT_TAB.store(0, Ordering::Relaxed);
         BOOT_HOME.store(false, Ordering::Relaxed);
         let mut hz = app(360.0, 800.0);
         hz.state_mut().ui.start_screen = false;
