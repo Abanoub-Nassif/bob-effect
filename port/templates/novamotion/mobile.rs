@@ -2335,7 +2335,16 @@ const CLIP_HUES: [(u8, u8, u8); 5] = [(75, 127, 224), (255, 130, 100), (138, 92,
 /// orange, light yellow, camera green, text pink.
 /// The bars take their colour from their place in the stack, the way the drawing has them:
 /// amber, cyan, pink, blue from the top row down.
-const BAR_HUES: [(u8, u8, u8); 4] = [(255, 194, 75), (120, 220, 230), (255, 116, 168), (75, 127, 224)];
+const BAR_HUES: [(u8, u8, u8); 4] = [(255, 194, 75), (79, 216, 232), (255, 111, 165), (61, 123, 255)];
+
+/// How far each bar's own hue is washed toward white at its out point. Measured off r7-02 at
+/// 2 px/dp, the drawing's four bars do not share one figure: the amber runs 35% of the way to
+/// white across its length, the blue 36, the pink 57 and the cyan 65.
+const BAR_WASH: [f32; 4] = [0.35, 0.65, 0.57, 0.36];
+
+fn bar_wash(i: usize) -> f32 {
+    BAR_WASH[i % BAR_WASH.len()]
+}
 
 fn bar_hue(i: usize) -> (u8, u8, u8) {
     BAR_HUES[i % BAR_HUES.len()]
@@ -2460,25 +2469,26 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
             // half instead, so every pixel of every bar was off. The slices stop 8dp short of
             // each end so the bar's own rounded corners stay round.
             let inner = Rect::from_min_max(pos2(rect.min.x + 8.0, rect.min.y), pos2(rect.max.x - 8.0, rect.max.y));
+            let wash = bar_wash(i);
             let slices = 16;
-            for i in 0..slices {
-                let t = i as f32 / (slices - 1) as f32;
-                let f = 0.35 * t;
+            for k in 0..slices {
+                let t = k as f32 / (slices - 1) as f32;
+                let f = wash * t;
                 let c = Color32::from_rgb(
                     (hue.0 as f32 + (255.0 - hue.0 as f32) * f) as u8,
                     (hue.1 as f32 + (255.0 - hue.1 as f32) * f) as u8,
                     (hue.2 as f32 + (255.0 - hue.2 as f32) * f) as u8,
                 );
-                let a0 = inner.min.x + inner.width() * i as f32 / slices as f32;
-                let a1 = inner.min.x + inner.width() * (i + 1) as f32 / slices as f32;
+                let a0 = inner.min.x + inner.width() * k as f32 / slices as f32;
+                let a1 = inner.min.x + inner.width() * (k + 1) as f32 / slices as f32;
                 clip.rect_filled(Rect::from_min_max(pos2(a0, inner.min.y), pos2(a1 + 0.5, inner.max.y)), 0.0, c);
             }
-            // One trim cap, at the out point, a 45% wash: the drawing has none at the in point
+            // One trim cap, at the out point, a 60% wash: the drawing has none at the in point
             // and never a pure white one.
             let cap = Color32::from_rgb(
-                (hue.0 as f32 + (255.0 - hue.0 as f32) * 0.45) as u8,
-                (hue.1 as f32 + (255.0 - hue.1 as f32) * 0.45) as u8,
-                (hue.2 as f32 + (255.0 - hue.2 as f32) * 0.45) as u8,
+                (hue.0 as f32 + (255.0 - hue.0 as f32) * 0.60) as u8,
+                (hue.1 as f32 + (255.0 - hue.1 as f32) * 0.60) as u8,
+                (hue.2 as f32 + (255.0 - hue.2 as f32) * 0.60) as u8,
             );
             let hh = (row_h - 12.0).max(4.0);
             clip.rect_filled(
