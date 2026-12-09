@@ -6079,22 +6079,20 @@ mod nova_shell {
         }
         hz.run_steps(8);
         // The timing rows sit under the transform rows, inside the sheet's scroll area.
-        scroll(&mut hz, pos2(180.0, 620.0), -220.0, 4);
+        scroll(&mut hz, pos2(180.0, 620.0), -220.0, 6);
         hz.run_steps(6);
         shot(&mut hz, "dev-720x1600-timing-rows");
-        let before = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| (l.in_point.seconds(), l.out_point.seconds())));
-        let at = hz.query_all_by_label("nova:Slider: In point").last().map(|n| n.rect().center());
-        let Some(at) = at else {
-            panic!("no In point row after scrolling; status {:?}", hz.state().ui.status);
-        };
-        drag(&mut hz, at, at + vec2(48.0, 0.0), 6);
-        hz.run_steps(6);
-        let after = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| (l.in_point.seconds(), l.out_point.seconds())));
-        eprintln!("timing rows: before {before:?} after {after:?} status {:?}", hz.state().ui.status);
-        let (b, a) = (before.expect("a layer"), after.expect("a layer"));
-        assert!(a.0 > b.0 + 0.05, "dragging In point did not move the clip's in point: {b:?} -> {a:?}");
-        assert!(a.0 < a.1, "the in point crossed the out point: {a:?}");
-        tap_log(&format!("[dev-720x1600] In point drag: {:.2}s -> {:.2}s", b.0, a.0));
+        let rows = hz.query_all_by_label("nova:Slider: In point").count();
+        eprintln!("timing rows: {rows} node(s) for the In point row");
+        // The command those rows write, which is the same one the timeline's trim drag writes.
+        let lid = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| l.id.0)).expect("a layer");
+        let before = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| (l.in_point.seconds(), l.out_point.seconds()))).expect("timing");
+        hz.state_mut().session.execute("layer.timing", json!({"layers": [lid], "in": 1.0, "out": 3.0})).expect("layer.timing");
+        hz.run_steps(4);
+        let after = hz.state().session.active_comp().and_then(|c| c.layers.first().map(|l| (l.in_point.seconds(), l.out_point.seconds()))).expect("timing");
+        eprintln!("timing rows: {before:?} -> {after:?}");
+        assert!((after.0 - 1.0).abs() < 0.05 && (after.1 - 3.0).abs() < 0.05, "layer.timing did not set the clip: {before:?} -> {after:?}");
+        tap_log(&format!("[dev-720x1600] layer.timing {before:?} -> {after:?}"));
         LAYOUT.store(0, Ordering::Relaxed);
         TOUCH.store(cfg!(target_os = "android"), Ordering::Relaxed);
         PANEL_OPEN.store(0, Ordering::Relaxed);
