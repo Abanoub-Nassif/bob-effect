@@ -74,8 +74,10 @@ static TOOL_SHEET: AtomicU8 = AtomicU8::new(0);
 static PANEL_OPEN: AtomicU8 = AtomicU8::new(0);
 /// Fullscreen: the preview alone, with its transport, and nothing else on the glass.
 static FOCUS: AtomicU8 = AtomicU8::new(0);
-/// The composition guides drawn over the frame from the view rail.
-static GRID: AtomicU8 = AtomicU8::new(1);
+/// The composition guides drawn over the frame from the view rail: off at launch, so the canvas
+/// opens clean and the frame shows the picture and nothing else. The view rail's grid button
+/// still turns them on, so the control is live rather than a switch that does nothing.
+static GRID: AtomicU8 = AtomicU8::new(0);
 /// Which way up the screen was last frame: 0 portrait, 1 landscape, 2 not seen yet.
 static LAST_LAND: AtomicU8 = AtomicU8::new(2);
 /// 1 = the home screen lists every recent project (the "See all" link).
