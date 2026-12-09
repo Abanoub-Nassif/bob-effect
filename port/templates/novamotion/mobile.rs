@@ -766,6 +766,19 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     let semi = ui.ctx().fonts(|f| f.definitions().families.contains_key(&semibold_family()));
     SEMIBOLD.store(if semi { 1 } else { 0 }, Ordering::Relaxed);
     let look = look_for(full);
+    // Frame timing, for the debug build's log: what this device actually manages, so a performance
+    // claim is measured rather than guessed. One line every 60 frames, in the same log the taps go
+    // to, and nothing at all in a release build.
+    if cfg!(debug_assertions) {
+        static FRAMES: AtomicU32 = AtomicU32::new(0);
+        let dt = ui.ctx().input(|i| i.stable_dt).clamp(0.0, 1.0);
+        let n = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+        if n % 60 == 0 {
+            let ms = dt * 1000.0;
+            let fps = if dt > 0.0 { 1.0 / dt } else { 0.0 };
+            note(format!("frame {n}: {ms:.1} ms, {fps:.0} fps"));
+        }
+    }
     let p = pal(app);
     let phone = look == Look::Phone;
     ui.painter().rect_filled(full, 0.0, p.bg);
