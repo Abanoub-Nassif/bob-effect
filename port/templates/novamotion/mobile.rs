@@ -5987,7 +5987,12 @@ mod nova_shell {
         for (w, h, tag) in [(360.0, 800.0, "dev-720x1600"), (800.0, 360.0, "dev-1600x720"), (640.0, 400.0, "dev-1280x800")] {
             LAYOUT.store(1, Ordering::Relaxed);
             TOUCH.store(true, Ordering::Relaxed);
+            // A fresh launch: home, no page open, no panel, no sheet. The statics are shared with
+            // every other test in the process, so each size starts from the same state.
             PAGE.store(P_PREVIEW, Ordering::Relaxed);
+            PANEL_OPEN.store(0, Ordering::Relaxed);
+            SHEET.store(0, Ordering::Relaxed);
+            TOOL_SHEET.store(0, Ordering::Relaxed);
             // The launch flag, as a launch leaves it: armed for the first frame only.
             BOOT_HOME.store(true, Ordering::Relaxed);
             // A fresh launch opens on home, not in the editor.
@@ -6015,17 +6020,26 @@ mod nova_shell {
         }
         LAYOUT.store(0, Ordering::Relaxed);
         TOUCH.store(cfg!(target_os = "android"), Ordering::Relaxed);
+        PANEL_OPEN.store(0, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        TOOL_SHEET.store(0, Ordering::Relaxed);
     }
 
     /// The debug build's log page: press a couple of controls, then read back what was recorded.
     #[test]
     fn debug_log_page() {
         LAYOUT.store(1, Ordering::Relaxed);
+        TOUCH.store(true, Ordering::Relaxed);
+        PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        PANEL_OPEN.store(0, Ordering::Relaxed);
+        SHEET.store(0, Ordering::Relaxed);
+        TOOL_SHEET.store(0, Ordering::Relaxed);
+        BOOT_HOME.store(true, Ordering::Relaxed);
         let mut hz = app(360.0, 800.0);
-        hz.state_mut().ui.start_screen = false;
-        hz.run_steps(4);
-        click_if(&mut hz, "More");
-        click_if(&mut hz, "Effects");
+        hz.run_steps(6);
+        // The home header's gear is an icon button and a Layout choice is a tap: both log.
+        click_if(&mut hz, "Settings");
+        click_if(&mut hz, "Auto");
         PAGE.store(P_DEBUG, Ordering::Relaxed);
         hz.run_steps(4);
         let logged = log_text();
