@@ -200,6 +200,21 @@ init_toolchain
 # 3. Source tree fetch and checkout
 checkout_app_source
 
+# 3b. One version for the whole build, resolved once, before anything reads it.
+# This repo's own VERSION wins over the upstream crate it forked from. The workspace manifest is
+# rewritten here, before the launcher is generated, so the launcher crate's
+# `version.workspace = true`, the About string, the APK's versionName and versionCode, and the
+# update checker all carry the same number. Resolving it twice is how 0.26.1 produced an APK whose
+# own About and updater still said 0.26.0.
+if [[ -s "$ROOT/VERSION" ]]; then
+    APP_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+else
+    APP_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
+fi
+python3 "$ROOT/lib/cargo_patches.py" set-workspace-version "$ROOT/$SRC/Cargo.toml" "$APP_VERSION"
+BUILDER_VERSION="$APP_VERSION"
+echo "  -> app version $APP_VERSION"
+
 # 4. Source repairs and modifications
 python3 "$ROOT/lib/upstream_patches.py" "$ROOT/$SRC" "$APP" "$TITLE"
 bash "$ROOT/lib/scrolling.sh" "$ROOT/$SRC" "$APP" "$TITLE"
@@ -237,7 +252,7 @@ if [[ -d "$ANDROID_DIR/java" ]]; then
     mkdir -p "$UPDATER_DIR"
     # The app's own version: a release tag on the app repository is what the check compares
     # against (the builder's version would never match the app's releases).
-    UPDATER_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
+    UPDATER_VERSION="$APP_VERSION"
     python3 "$ROOT/lib/cargo_patches.py" install-updater "$ROOT/templates/android/UpdateCheck.java" "$UPDATER_DIR/UpdateCheck.java" \
         "$UPDATER_VERSION" "$UPDATE_API_URL" "$UPDATE_PAGE_URL"
     echo "  -> installed the update checker (app version $UPDATER_VERSION)"
@@ -272,16 +287,8 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG="logs/$APP-$MODE-$STAMP.log"
 cd "$ANDROID_DIR"
 
-# A version this repo states itself wins over the upstream one it forked from: without that, a
-# build here carries the same version as the upstream release and the About dialog and the in-app
-# updater cannot tell the two apart.
-if [[ -s "$ROOT/VERSION" ]]; then
-    APP_VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
-else
-    APP_VERSION="$(python3 "$ROOT/lib/cargo_patches.py" resolve-version "$ROOT/$SRC" "$APP")"
-fi
-# One version everywhere: the About dialog, the APK's versionName and the update check.
-BUILDER_VERSION="$APP_VERSION"
+# The version was resolved once, above, before the launcher was generated: APP_VERSION and
+# BUILDER_VERSION are already this app's own version and must not be re-resolved here.
 
 # Embed assets (craft-fonts, craft-i18n, models, contributors)
 embed_craft_assets

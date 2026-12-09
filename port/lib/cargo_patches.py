@@ -570,6 +570,35 @@ def install_updater(
     target.write_text(txt)
 
 
+def set_workspace_version(manifest: Path, version: str) -> str:
+    """Write `version` into [workspace.package] of a workspace manifest.
+
+    The launcher crate inherits with `version.workspace = true`, so this one line is what the
+    About dialog and the crate's own CARGO_PKG_VERSION end up reporting. Returns the version that
+    was there, for the log.
+    """
+    text = manifest.read_text()
+    lines = text.splitlines(keepends=True)
+    section = None
+    previous = ""
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped.strip("[]")
+            continue
+        if section != "workspace.package":
+            continue
+        raw = line.rstrip("\n")
+        ending = line[len(raw):]
+        match = re.match(r'^(\s*version\s*=\s*)"([^"]*)"(.*)$', raw)
+        if match:
+            previous = match.group(2)
+            lines[index] = f'{match.group(1)}"{version}"{match.group(3)}' + ending
+            manifest.write_text("".join(lines))
+            return previous
+    raise SystemExit(f"no [workspace.package] version in {manifest}")
+
+
 def resolve_app_version(root: Path, app: str) -> str:
     """Resolve upstream app version from Cargo workspace or launcher crate."""
     normalize = lambda value: re.sub(r"[^a-z0-9]", "", value.lower())
@@ -676,6 +705,11 @@ def main(argv: list[str] | None = None) -> None:
         if len(argv) < 3:
             raise SystemExit("Usage: resolve-version <root> <app>")
         print(resolve_app_version(Path(argv[1]), argv[2]))
+    elif cmd == "set-workspace-version":
+        if len(argv) < 3:
+            raise SystemExit("Usage: set-workspace-version <manifest> <version>")
+        was = set_workspace_version(Path(argv[1]), argv[2])
+        print(f"  -> workspace version {was} to {argv[2]}")
     else:
         raise SystemExit(f"Unknown command: {cmd}")
 
