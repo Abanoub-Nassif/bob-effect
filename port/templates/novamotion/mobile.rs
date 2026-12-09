@@ -1295,7 +1295,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 38.0), vec2(card_w, card_h));
     {
         static CARD_LOG: AtomicU8 = AtomicU8::new(0);
-        if CARD_LOG.load(Ordering::Relaxed) < 2 {
+        if open && CARD_LOG.load(Ordering::Relaxed) < 3 {
             CARD_LOG.fetch_add(1, Ordering::Relaxed);
             eprintln!("portrait card: body={:?} room={:.1} card={:?} tl_top={:.1} sheet_min={:.1} tl_h={:.1}",
                 body, room, card, card.max.y + 23.5, sheet_min, tl_h);
