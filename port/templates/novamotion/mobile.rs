@@ -2345,9 +2345,10 @@ const CLIP_HUES: [(u8, u8, u8); 5] = [(75, 127, 224), (255, 130, 100), (138, 92,
 const BAR_HUES: [(u8, u8, u8); 4] = [(255, 194, 75), (79, 216, 232), (255, 111, 165), (61, 123, 255)];
 
 /// How far each bar's own hue is washed toward white at its out point. Measured off r7-02 at
-/// 2 px/dp, the drawing's four bars do not share one figure: the amber runs 35% of the way to
-/// white across its length, the blue 36, the pink 57 and the cyan 65.
-const BAR_WASH: [f32; 4] = [0.35, 0.65, 0.57, 0.36];
+/// 2 px/dp along each bar's length, not at its ends: what looks like the gradient's end is the
+/// trim cap, which is lighter still. Amber runs 35% of the way to white across its length, the
+/// cyan 29, the pink 31 and the blue 36.
+const BAR_WASH: [f32; 4] = [0.35, 0.29, 0.31, 0.36];
 
 fn bar_wash(i: usize) -> f32 {
     BAR_WASH[i % BAR_WASH.len()]
