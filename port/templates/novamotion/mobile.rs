@@ -726,7 +726,7 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     // does not keep it at 36.
     let d = 40.0_f32.min(r.height() - 2.0).max(16.0);
     let play = Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d));
-    eprintln!("mockup fixture: screen={:?} play row rect={:?} d={} circle={:?}", ui.ctx().input(|i| i.screen_rect()), r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
+    eprintln!("mockup fixture: screen={:?} play row rect={:?} d={} circle={:?}", ui.max_rect(), r, d, Rect::from_center_size(pos2(r.min.x + d * 0.5 + 2.0, r.center().y), vec2(d, d)));
     let label = if playing { "Pause" } else { "Play" };
     let resp = ui.interact(play, egui::Id::new(("nova", "play")), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
@@ -1085,11 +1085,13 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
     }
 
     // Back, then the project's name with its size and length on the same line.
-    let br = Rect::from_center_size(pos2(bar.min.x + 16.0, cy), vec2(24.0, 24.0));
+    // Measured off r7-01 and r7-02: the back chevron's ink sits at x51-63 in both, a 27dp centre,
+    // where ours sat at 26-36, and the name starts at 114 (54dp landscape, 57 portrait), not 70.
+    let br = Rect::from_center_size(pos2(bar.min.x + 27.0, cy), vec2(24.0, 24.0));
     if icon_btn(ui, "back", br, "< Back", Ic::Back, false, p) {
         back_home(app);
     }
-    let left = br.max.x + 6.0;
+    let left = br.max.x + if portrait { 18.0 } else { 15.0 };
     let name = app
         .session
         .active_comp_id()
@@ -1108,11 +1110,14 @@ fn editor_bar(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal, look: 
         ui.painter().text(pos2(left, bar.min.y + 9.0), Align2::LEFT_TOP, &shown, font(16.0), p.text);
         ui.painter().text(pos2(left, bar.min.y + 28.0), Align2::LEFT_TOP, fit_text(&meta, room, T_LABEL), font(11.0), p.dim);
     } else {
-        ui.painter().text(pos2(left, cy), Align2::LEFT_CENTER, &shown, font(T_TITLE), p.text);
-        let mx = left + text_w(&shown, T_TITLE) + 8.0;
+        // The drawing's name is the same size as ours but carries 671 and 641 ink pixels against
+        // our 533 and 507, so it is the weight that differs. Its meta line is 16px of ink where
+        // ours was 13, an 11dp face, and it starts 23px after the name.
+        bold_text(ui, pos2(left, cy), Align2::LEFT_CENTER, &shown, T_TITLE, p.text);
+        let mx = left + text_w(&shown, T_TITLE) + 11.0;
         let mroom = (right - mx - 8.0).max(0.0);
         if mroom > 50.0 {
-            ui.painter().text(pos2(mx, cy), Align2::LEFT_CENTER, fit_text(&meta, mroom, T_LABEL), font(T_LABEL), p.dim);
+            ui.painter().text(pos2(mx, cy), Align2::LEFT_CENTER, fit_text(&meta, mroom, 11.0), font(11.0), p.dim);
         }
     }
     Rect::from_min_max(pos2(full.min.x, bar.max.y), full.max)
@@ -1585,7 +1590,7 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
             0.0,
             Color32::from_rgb(30, 32, 36),
         );
-        eprintln!("mockup fixture: screen={:?} transport strip={:?} frame={:?} band={:?}", ui.ctx().input(|i| i.screen_rect()), transport, frame, band);
+        eprintln!("mockup fixture: screen={:?} transport strip={:?} frame={:?} band={:?}", ui.max_rect(), transport, frame, band);
         play_row(app, ui, transport, p);
         let rows_top = TL_RULER + TL_GAP;
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
