@@ -2745,7 +2745,7 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             // card's right edge. Ours was a fixed 76x24 with no edge.
             let vcol = Color32::from_rgb(234, 240, 255);
             let tw = ui.painter().layout_no_wrap(shown.clone(), font(11.6), vcol).size().x;
-            let pill = Rect::from_min_size(pos2(rect.max.x - 29.0 - tw, cy - 11.5), vec2(tw + 19.0, 23.0));
+            let pill = Rect::from_min_size(pos2(rect.max.x - 29.0 - tw, rect.center().y - 11.5), vec2(tw + 19.0, 23.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing's pills are filled a step lighter than the card, inside a hairline edge.
@@ -2770,16 +2770,18 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             ui.painter().rect_stroke(rect, 10.0, egui::Stroke::new(1.0, Color32::from_rgb(41, 44, 54)), egui::StrokeKind::Outside);
             let cy = rect.center().y + 0.75;
             ui.painter().text(pos2(rect.min.x + 11.5, cy), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
-            let vcol = Color32::from_rgb(234, 240, 255);
+            let vcol = if accent { Color32::from_rgb(191, 212, 255) } else { Color32::from_rgb(234, 240, 255) };
             let tw = ui.painter().layout_no_wrap(shown.clone(), font(11.6), vcol).size().x;
-            let pill = Rect::from_min_size(pos2(rect.max.x - 29.0 - tw, cy - 11.5), vec2(tw + 19.0, 23.0));
+            let pill = Rect::from_min_size(pos2(rect.max.x - 29.0 - tw, rect.center().y - 11.5), vec2(tw + 19.0, 23.0));
             let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
             // The drawing tints the pill of a value the user has changed; Scale is the one it shows
-            // that way, so the row asks for it. Everything else takes the drawing's own fill.
-            let base = if accent { p.accent.gamma_multiply(0.55) } else { Color32::from_rgb(34, 38, 48) };
+            // that way. Measured off r7-02: its fill is (29,42,72), its edge (41,74,144) and its
+            // value (191,212,255), where the plain rows take (34,38,48), (51,54,63) and near-white.
+            let base = if accent { Color32::from_rgb(29, 42, 72) } else { Color32::from_rgb(34, 38, 48) };
+            let edge = if accent { Color32::from_rgb(41, 74, 144) } else { Color32::from_rgb(51, 54, 63) };
             ui.painter().rect_filled(pill, 10.0, if resp.hovered() { base.gamma_multiply(1.25) } else { base });
-            ui.painter().rect_stroke(pill, 10.0, egui::Stroke::new(1.0, Color32::from_rgb(51, 54, 63)), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(pill, 10.0, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
             bold_text(&*ui, pill.center(), Align2::CENTER_CENTER, &shown, 11.6, vcol);
             if resp.dragged() {
                 let d = resp.drag_delta();
