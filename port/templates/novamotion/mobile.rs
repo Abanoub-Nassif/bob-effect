@@ -1,7 +1,7 @@
 //! Bob Effect: a touch-first shell (phone and tablet looks) over the EffectCraft panels.
 //! Added by the Bob Effect builder; the engine and the panel bodies are unchanged.
 
-use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
@@ -155,7 +155,9 @@ fn look_for(full: Rect) -> Look {
     match LAYOUT.load(Ordering::Relaxed) {
         1 => Look::Phone,
         2 => Look::Tablet,
-        3 => Look::Desktop,
+        // A phone never gets the desktop workspace: it draws none of the shell's own controls,
+        // so there would be no way back to the phone layout without quitting the app.
+        3 if !cfg!(target_os = "android") => Look::Desktop,
         _ => {
             if cfg!(target_os = "android") || std::env::var_os("NOVA_FORCE_TOUCH").is_some() {
                 if full.width().min(full.height()) < 600.0 { Look::Phone } else { Look::Tablet }
@@ -202,11 +204,19 @@ const C_ACCENT: Color32 = Color32::from_rgb(61, 123, 255);
 const C_AMBER: Color32 = Color32::from_rgb(255, 194, 75);
 
 // Type: the spec keeps UI text between 8 and 13px on the editor canvases.
-const T_LABEL: f32 = 9.0;
-const T_SMALL: f32 = 10.0;
-const T_BODY: f32 = 11.0;
-const T_STRONG: f32 = 12.0;
-const T_TITLE: f32 = 13.0;
+// The type scale, in dp, at the size the shell is read on: a 360dp-wide phone (the Infinix the
+// user tests on is 720x1600 px at density 2). The old scale ran 9-13dp, which is a desktop scale
+// shrunk onto a phone: at 9dp a label is 18 physical pixels and cannot be read or aimed at. These
+// follow Android's own ramp - 12sp for a caption, 14sp for body, 16sp for a title - with nothing
+// functional under 11dp.
+const T_LABEL: f32 = 11.0;
+const T_SMALL: f32 = 12.0;
+const T_BODY: f32 = 13.0;
+const T_STRONG: f32 = 14.0;
+const T_TITLE: f32 = 16.0;
+
+/// The floor under every piece of text the shell draws, whatever size a call site asks for.
+const T_MIN: f32 = 11.0;
 
 // Layout numbers from the spec's chrome inventory, phone landscape first.
 const TOPBAR_L: f32 = 44.0;
@@ -264,7 +274,7 @@ fn a11y(label: &str) -> String {
 }
 
 fn font(size: f32) -> FontId {
-    FontId::proportional(size)
+    FontId::proportional(size.max(T_MIN))
 }
 
 /// A heavier draw of the same text, in a real heavy face: Inter Bold where the shell's own family
@@ -272,9 +282,9 @@ fn font(size: f32) -> FontId {
 /// whose font set has neither.
 fn bold_text(ui: &Ui, pos: egui::Pos2, align: Align2, text: &str, size: f32, col: Color32) {
     if BOLD_FACE.load(Ordering::Relaxed) == 1 {
-        ui.painter().text(pos, align, text, FontId::new(size, bold_family()), col);
+        ui.painter().text(pos, align, text, FontId::new(size.max(T_MIN), bold_family()), col);
     } else if SEMIBOLD.load(Ordering::Relaxed) == 1 {
-        ui.painter().text(pos, align, text, FontId::new(size, semibold_family()), col);
+        ui.painter().text(pos, align, text, FontId::new(size.max(T_MIN), semibold_family()), col);
     } else {
         ui.painter().text(pos2(pos.x + 0.7, pos.y), align, text, font(size), col);
         ui.painter().text(pos, align, text, font(size), col);
@@ -697,6 +707,11 @@ fn run_with(app: &mut EffectcraftApp, ctx: &egui::Context, id: &str, params: ser
     }
 }
 
+/// Set while the app has not left the home screen yet. The engine starts a session on the editor
+/// as soon as a composition exists, so the shell holds the home screen in front until the first
+/// home action lands: the app opens on home, not in whatever was last open.
+static BOOT_HOME: AtomicBool = AtomicBool::new(true);
+
 /// Draw the shell filling `full`.
 pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     // One lookup a frame: whether the heavy families are in the font set this pass.
@@ -708,6 +723,9 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     let phone = look == Look::Phone;
     ui.painter().rect_filled(full, 0.0, p.bg);
     let page = PAGE.load(Ordering::Relaxed);
+    if BOOT_HOME.load(Ordering::Relaxed) {
+        app.ui.start_screen = true;
+    }
     let at_home = app.ui.start_screen && page < P_SETTINGS;
 
     if !at_home && page == P_EXPORT {
@@ -4254,6 +4272,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             Err(e) => app.ui.status = e,
             Ok(r) if crate::menus::waits_on_dialog(&r) => {}
             Ok(_) => {
+                BOOT_HOME.store(false, Ordering::Relaxed);
                 app.ui.start_screen = false;
                 // Leaving the home screen ends the template browse: coming back should show the
                 // drafts, not the list the user opened once.
@@ -4386,7 +4405,16 @@ fn more_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
 fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
     let _ = app;
     page_frame(ui, body, p, "Settings", |ui| {
-        if let Some(v) = choice(ui, "Layout", &["Auto", "Phone", "Tablet", "Desktop"], LAYOUT.load(Ordering::Relaxed), p) {
+        // Desktop is the original EffectCraft workspace with docked panels: it needs a mouse and a
+        // window wide enough for its rail, and it draws none of the shell's controls, so on a phone
+        // it is both unreadable and a one-way trip. Android offers the two layouts that fit it.
+        let layouts: &[&str] = if cfg!(target_os = "android") {
+            &["Auto", "Phone", "Tablet"]
+        } else {
+            &["Auto", "Phone", "Tablet", "Desktop"]
+        };
+        let cur = (LAYOUT.load(Ordering::Relaxed) as usize).min(layouts.len() - 1) as u8;
+        if let Some(v) = choice(ui, "Layout", layouts, cur, p) {
             LAYOUT.store(v, Ordering::Relaxed);
         }
         // Stored: 0 auto, 1 landscape, 2 portrait. Shown in the order the design uses.
@@ -4412,7 +4440,9 @@ fn settings_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         }
         ui.label("Screen rotation: Auto follows the phone. Portrait and Landscape hold the app that way up; the lock button in the editor does the same in one tap.");
         ui.label("Keep my place: the layer you picked, the playhead time and the open panel stay where they were when the screen turns.");
-        ui.label("Desktop layout is the full EffectCraft workspace with docked panels. Use it with a keyboard and mouse.");
+        if !cfg!(target_os = "android") {
+            ui.label("Desktop layout is the full EffectCraft workspace with docked panels. Use it with a keyboard and mouse.");
+        }
         ui.add_space(12.0);
         crate::android_fullscreen::ui(ui);
     });
@@ -4641,6 +4671,17 @@ mod nova_shell {
         Some(d)
     }
 
+    /// One line per tap in the shots directory, next to the pictures: a record of what was pressed
+    /// and what the app did about it, so a run can be read without replaying it.
+    fn tap_log(line: &str) {
+        if let Some(d) = shots_dir() {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("tap-log.txt")) {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+    }
+
     fn shot(h: &mut egui_kittest::Harness<'_, EffectcraftApp>, name: &str) {
         h.run_steps(3);
         if let Some(d) = shots_dir() {
@@ -4701,6 +4742,14 @@ mod nova_shell {
         };
         eprintln!("   click {full} at {at:?}");
         h.run_steps(3);
+        tap_log(&format!(
+            "click {full} at {:.0},{:.0} -> page {} panel {} status {:?}",
+            at.x,
+            at.y,
+            current_page(),
+            PANEL_OPEN.load(Ordering::Relaxed),
+            h.state().ui.status
+        ));
     }
 
     /// Tap something deep in a scrolling panel: tap, and if the tap did not take (the row was
@@ -5815,5 +5864,40 @@ mod nova_shell {
         hz.state_mut().ui.start_screen = false;
         hz.run_steps(6);
         shot(&mut hz, "phone-landscape-short");
+    }
+
+    /// The renders the user asked for: the same shell code at the sizes he measures in, his phone
+    /// first. The Infinix HOT 9 Play is 720x1600 px at density 2, so the shell lays out at
+    /// 360x800 dp and the picture comes back at 720x1600 pixels - the screen he is reading.
+    #[test]
+    fn device_sizes() {
+        for (w, h, tag) in [(360.0, 800.0, "dev-720x1600"), (800.0, 360.0, "dev-1600x720"), (640.0, 400.0, "dev-1280x800")] {
+            LAYOUT.store(1, Ordering::Relaxed);
+            // The launch flag, as a launch leaves it.
+            BOOT_HOME.store(true, Ordering::Relaxed);
+            // A fresh launch opens on home, not in the editor.
+            let mut hz = app(w, h);
+            hz.run_steps(8);
+            assert!(hz.state().ui.start_screen, "[{tag}] a fresh launch did not open on the home screen");
+            shot(&mut hz, &format!("{tag}-home"));
+            tap_log(&format!("[{tag}] fresh launch -> home (start_screen true)"));
+
+            // The editor: the closed bar, then the bar open, then every page it reaches.
+            hz.state_mut().ui.start_screen = false;
+            hz.run_steps(6);
+            shot(&mut hz, &format!("{tag}-editor"));
+            if click_if(&mut hz, "More") {
+                shot(&mut hz, &format!("{tag}-bar-open"));
+            }
+            for l in ["Layers", "Properties", "Effects", "Media", "Settings", "Updates", "About", "Export"] {
+                if click_if(&mut hz, l) {
+                    shot(&mut hz, &format!("{tag}-page-{}", l.to_lowercase()));
+                    tap_log(&format!("[{tag}] page {l} opened"));
+                } else {
+                    tap_log(&format!("[{tag}] no control labelled {l} at this size"));
+                }
+            }
+        }
+        LAYOUT.store(0, Ordering::Relaxed);
     }
 }
