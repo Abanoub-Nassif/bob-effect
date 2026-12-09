@@ -1208,25 +1208,35 @@ fn design_header(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect, p: &Pal) -> 
     let bar = Rect::from_min_size(full.min, vec2(full.width(), HEADER_H));
     ui.painter().rect_filled(bar, 0.0, p.bg);
     let cy = bar.center().y;
-    // The mark: 30dp, 9dp radius, the app's letter on the accent. It is also the way home: the
-    // drawing's editor has no back arrow, and a phone that cannot leave the editor is a dead end.
-    let logo = Rect::from_min_size(pos2(bar.min.x + 14.0, cy - 15.0), vec2(30.0, 30.0));
-    let lr = ui.interact(
-        Rect::from_center_size(logo.center(), vec2(TOUCH_MIN, TOUCH_MIN)),
-        egui::Id::new(("nova", "logo")),
-        Sense::click(),
-    );
-    lr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Home")));
-    ui.painter().rect_filled(logo, 9.0, p.accent);
-    bold_text(ui, logo.center(), Align2::CENTER_CENTER, "B", 17.0, Color32::WHITE);
-    if lr.clicked() {
-        back_home(app);
+    let page = PAGE.load(Ordering::Relaxed);
+    // The clip and dock pages are the editor's own, not screens in the drawing: they carry a back
+    // chevron where the mark sits, so leaving them never depends on the system's back gesture.
+    if page == P_CLIP || page == P_DOCK {
+        let br = Rect::from_center_size(pos2(bar.min.x + 14.0 + 17.0, cy), vec2(34.0, 34.0));
+        if icon_btn(ui, "back", br, "< Back", Ic::Back, false, p) {
+            PAGE.store(P_PREVIEW, Ordering::Relaxed);
+        }
+    } else {
+        // The mark: 30dp, 9dp radius, the app's letter on the accent. It is also the way home: the
+        // drawing's editor has no back arrow, and a phone that cannot leave the editor is a dead end.
+        let logo = Rect::from_min_size(pos2(bar.min.x + 14.0, cy - 15.0), vec2(30.0, 30.0));
+        let lr = ui.interact(
+            Rect::from_center_size(logo.center(), vec2(TOUCH_MIN, TOUCH_MIN)),
+            egui::Id::new(("nova", "logo")),
+            Sense::click(),
+        );
+        lr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Home")));
+        ui.painter().rect_filled(logo, 9.0, p.accent);
+        bold_text(ui, logo.center(), Align2::CENTER_CENTER, "B", 17.0, Color32::WHITE);
+        if lr.clicked() {
+            back_home(app);
+        }
     }
     // The three round buttons, right to left, so the bar reads undo, redo, add.
     let plus = Rect::from_center_size(pos2(bar.max.x - 14.0 - 20.0, cy), vec2(40.0, 40.0));
     let redo = Rect::from_center_size(pos2(plus.min.x - 10.0 - 20.0, cy), vec2(40.0, 40.0));
     let undo = Rect::from_center_size(pos2(redo.min.x - 10.0 - 20.0, cy), vec2(40.0, 40.0));
-    let title_left = logo.max.x + 10.0;
+    let title_left = bar.min.x + 14.0 + 30.0 + 10.0;
     let room = (undo.min.x - 10.0 - title_left).max(40.0);
     bold_text(
         ui,
@@ -5629,21 +5639,26 @@ mod nova_shell {
         let z0 = z_of(&mut hz, lid);
         into_view(&mut hz, "nova:Slider: Z depth", band);
         let zr = { hz.get_by_label("nova:Slider: Z depth").rect() };
-        drag(&mut hz, zr.center(), zr.center() + vec2(70.0, 0.0), 8);
+        let at = pos2(zr.center().x, zr.center().y.clamp(band.0 + 8.0, band.1 - 8.0));
+        eprintln!("3D slider Z at {:?} in band {band:?}, dragging from {at:?}", zr.center());
+        drag(&mut hz, at, at + vec2(70.0, 0.0), 8);
         let z1 = z_of(&mut hz, lid);
         assert!((z1 - z0).abs() > 1.0, "the Position Z slider did not move the layer on Z: {z0} -> {z1}");
         shot(&mut hz, "phone-portrait-3d-layer-z");
         let x0 = scalar_of(&mut hz, lid, "transform/rotationX");
         into_view(&mut hz, "nova:Slider: X rotate", band);
         let xr = { hz.get_by_label("nova:Slider: X rotate").rect() };
-        drag(&mut hz, xr.center(), xr.center() + vec2(70.0, 0.0), 8);
+        let at = pos2(xr.center().x, xr.center().y.clamp(band.0 + 8.0, band.1 - 8.0));
+        drag(&mut hz, at, at + vec2(70.0, 0.0), 8);
         let x1 = scalar_of(&mut hz, lid, "transform/rotationX");
         assert!((x1 - x0).abs() > 1.0, "the X Rotation slider did not rotate the layer: {x0} -> {x1}");
         shot(&mut hz, "phone-portrait-3d-layer-rotate-x");
         let y0 = scalar_of(&mut hz, lid, "transform/rotationY");
         into_view(&mut hz, "nova:Slider: Y rotate", band);
         let yr = { hz.get_by_label("nova:Slider: Y rotate").rect() };
-        drag(&mut hz, yr.center(), yr.center() + vec2(70.0, 0.0), 8);
+        let at = pos2(yr.center().x, yr.center().y.clamp(band.0 + 8.0, band.1 - 8.0));
+        eprintln!("3D slider Y at {:?} in band {band:?}, dragging from {at:?}", yr.center());
+        drag(&mut hz, at, at + vec2(70.0, 0.0), 8);
         let y1 = scalar_of(&mut hz, lid, "transform/rotationY");
         assert!((y1 - y0).abs() > 1.0, "the Y Rotation slider did not rotate the layer: {y0} -> {y1}");
         shot(&mut hz, "phone-portrait-3d-layer-rotated");
