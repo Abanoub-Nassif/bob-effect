@@ -1275,7 +1275,10 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
         };
         // A short window (the keyboard is up) keeps at least half of it for the sheet, so the page
         // and the field being typed into stay on screen instead of shrinking to a sliver.
-        let floor = (h * 0.5).min(360.0);
+        // Measured off r7-02: the drawing's sheet is 356dp tall (top at 488), not 360. The floor
+        // is what caps the card at 226 instead of the drawing's 226.5 and holds the picture 6px
+        // narrower than the drawing's 758.
+        let floor = (h * 0.5).min(356.0);
         want.min((h - tl_h - 8.0 - TRANSPORT_P - 6.0 - frame_h - 12.0).max(floor))
     } else {
         strip_h
