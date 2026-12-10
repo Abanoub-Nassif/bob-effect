@@ -242,12 +242,9 @@ const RAIL_W: f32 = 46.0;
 const TOOLMENU_W: f32 = 138.0;
 const DOCK_W: f32 = 140.0;
 /// A section opened in place needs the room its property rows take; the index itself is narrow.
-const DOCK_W_OPEN: f32 = 240.0;
-const DOCK_W_TABLET: f32 = 298.0;
 const DOCK_W_VERT: f32 = 236.0;
 const LAYERCOL_L: f32 = 124.0;
 const LAYERCOL_P: f32 = 104.0;
-const LAYERCOL_T: f32 = 190.0;
 // Measured off r7-02: the portrait band runs from y=573 to the sheet's top at 976, 201.5dp, with
 // the play row inside it. 150dp left the sheet's top 19dp high and the band 32dp short.
 const TL_H: f32 = 201.5;
@@ -255,10 +252,6 @@ const TL_H: f32 = 201.5;
 /// The drawing's landscape band is 326px tall at 2 px/dp, which is 163dp; ours was 118dp, so the
 /// band came up 98px short and the preview above it took the difference.
 const TL_H_LAND: f32 = 163.0;
-const TL_H_TABLET: f32 = 214.0;
-const RAIL_T: f32 = 52.0;
-const FRAME_T_W: f32 = 600.0;
-const FRAME_T_H: f32 = 338.0;
 const TL_ROW: f32 = 28.0;
 const TL_ROW_VERT: f32 = 48.0;
 // Measured off r7-01: the drawing's ruler strip runs 68px (34dp) from the band's transport to the
@@ -1093,49 +1086,6 @@ fn draw_guides(ui: &Ui, frame: Rect) {
     }
 }
 
-/// The left rail of the landscape editor: the view controls.
-// Measured off r7-01: the drawing's rail is thin glyphs on the dark background with no filled
-// tile anywhere, so no view-rail button is drawn in its pressed fill.
-fn view_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
-    ui.painter().rect_filled(r, 0.0, p.bg);
-    ui.painter().line_segment([pos2(r.max.x, r.min.y), r.max], egui::Stroke::new(1.0, p.line));
-    let side = 38.0_f32;
-    let mut y = r.min.y + 6.0 + side * 0.5;
-    // Fullscreen first, the way the mockup's rail starts: the picture alone, transport and all.
-    let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-expand", rr, "Fullscreen preview", Ic::CornerSquare, false, p) {
-        let on = FOCUS.load(Ordering::Relaxed) == 1;
-        FOCUS.store(if on { 0 } else { 1 }, Ordering::Relaxed);
-    }
-    y += side + 4.0;
-    let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-grid", rr, "Grid", Ic::Grid4, false, p) {
-        let on = GRID.load(Ordering::Relaxed) == 1;
-        GRID.store(if on { 0 } else { 1 }, Ordering::Relaxed);
-    }
-    y += side + 4.0;
-    let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-zoom", rr, "Fit timeline", Ic::ZoomIn, false, p) {
-        TL_ZOOM.store(100, Ordering::Relaxed);
-    }
-    y += side + 4.0;
-    let rr = Rect::from_center_size(pos2(r.center().x, y), vec2(side, side));
-    if icon_btn(ui, "vrail-comp", rr, "Composition", Ic::Comp, false, p) {
-        PAGE.store(P_DOCK, Ordering::Relaxed);
-        PANEL_OPEN.store(1, Ordering::Relaxed);
-    }
-    // The tool modes need a home the reviewer allows; on a phone the rail only has room for one
-    // more icon, so it opens the tool sheet, where select, hand, zoom and orbit live.
-    let side2 = 34.0_f32;
-    // Below the last icon rather than pinned to the foot of the rail: the landscape band now runs
-    // to the left edge, so the foot of the rail sits under the timeline and takes no taps.
-    let more = Rect::from_center_size(pos2(r.center().x, y), vec2(side2, side2));
-    if more.max.y <= r.max.y
-        && icon_btn(ui, "vrailmore", more, "More tools", Ic::More, false, p)
-    {
-        TOOL_SHEET.store(1, Ordering::Relaxed);
-    }
-}
 
 fn section_title(page: u8) -> &'static str {
     match page {
@@ -2065,25 +2015,6 @@ fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: 
     land_panel(app, ui, panel_r, page, p);
 }
 
-/// The tablet's right column: the layer inspector, or the open page, in the dock beside the
-/// preview. It never sits over the picture.
-fn tablet_panel(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
-    if page == P_LAYERS || page == P_PREVIEW || page == P_DOCK {
-        inspector(app, ui, r, p);
-        return;
-    }
-    ui.painter().rect_filled(r, 0.0, p.bar);
-    ui.painter().line_segment([r.min, pos2(r.min.x, r.max.y)], egui::Stroke::new(1.0, p.line));
-    let head = Rect::from_min_size(r.min, vec2(r.width(), 34.0));
-    let back = Rect::from_center_size(pos2(head.min.x + 16.0, head.center().y), vec2(24.0, 24.0));
-    if icon_btn(ui, "tabback", back, "Sections", Ic::Back, false, p) {
-        PAGE.store(P_DOCK, Ordering::Relaxed);
-    }
-    ui.painter().text(pos2(head.min.x + 34.0, head.center().y), Align2::LEFT_CENTER, section_title(page), font(T_STRONG), p.text);
-    ui.painter().line_segment([pos2(head.min.x + 10.0, head.max.y), pos2(head.max.x - 10.0, head.max.y)], egui::Stroke::new(1.0, p.line));
-    let body = Rect::from_min_max(pos2(r.min.x + 10.0, head.max.y + 6.0), pos2(r.max.x - 10.0, r.max.y - 8.0));
-    page_body(app, ui, body, page, p);
-}
 
 fn panel(app: &mut EffectcraftApp, ui: &mut Ui, kind: PanelKind, r: Rect) {
     if r.width() < 8.0 || r.height() < 8.0 {
@@ -6445,6 +6376,9 @@ mod nova_shell {
         hz.run_steps(2);
         assert!(DIAG.load(Ordering::Relaxed), "five taps on the version line left the diagnostics off");
         eprintln!("diagnostics: on after five taps on the version line");
+        // The flag is a static shared with every later test in the process: leaving it on put
+        // "diagnostics on" in the footer of every home render that followed.
+        DIAG.store(0, Ordering::Relaxed);
         tap_log("[dev-720x1600] diagnostics: on after five taps on the version line");
         click_if(&mut hz, "Settings");
         hz.run_steps(3);
