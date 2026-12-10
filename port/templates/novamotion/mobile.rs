@@ -5043,6 +5043,7 @@ fn updates_page(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal) {
         ui.hyperlink_to(RELEASES_URL, RELEASES_URL);
         ui.add_space(18.0);
         ui.label(egui::RichText::new("What is new").strong());
+        ui.label("- A home screen that starts a project, opens one, or makes a composition, with the drafts and templates in the New project sheet.");
         ui.label("- Phone and tablet layouts, with the viewer, layers, edit tools, effects and media one tap away.");
         ui.label("- Screen orientation setting.");
         ui.label("- 3D objects from the + button.");
