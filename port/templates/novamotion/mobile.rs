@@ -328,9 +328,17 @@ fn tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32
 fn chip_tap(ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32) -> bool {
     let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-    let fill = if on { p.accent } else if resp.hovered() || resp.is_pointer_button_down_on() { p.line } else { Color32::from_rgb(26, 29, 34) };
-    ui.painter().rect_filled(r.shrink(2.0), 10.0, fill);
-    let col = if on { Color32::WHITE } else { Color32::from_rgb(211, 218, 232) };
+    // d-edit.html: .chip{background:#151b2b;color:#b7c1d9} and .chip.on{background:rgba(70,130,255,.25);
+    // color:#8bb8ff} at a 20dp radius. A solid accent pill with white text was not the drawing.
+    let fill = if on {
+        Color32::from_rgba_unmultiplied(70, 130, 255, 64)
+    } else if resp.hovered() || resp.is_pointer_button_down_on() {
+        p.line
+    } else {
+        Color32::from_rgb(21, 27, 43)
+    };
+    ui.painter().rect_filled(r, 20.0, fill);
+    let col = if on { Color32::from_rgb(139, 184, 255) } else { Color32::from_rgb(183, 193, 217) };
     // The drawing's chip labels are heavier than its body text: at 11.2dp the same run is 16px of
     // ink there against 14 here, and the extra weight is what makes the pills read as filled.
     bold_text(ui, r.center(), Align2::CENTER_CENTER, label, size, col);
@@ -1720,12 +1728,12 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         // Measured off r7-02: each pill is sized to its own label with 26.5dp of padding and
         // 6.75dp between them, from 13dp off the sheet's edge, which is why Transform is 155px
         // wide there and More 105. Equal pills put Transform at 126 and left 25px gaps.
-        const CHIP_SIZE: f32 = 11.2;
+        const CHIP_SIZE: f32 = 13.0;
         let shown = if tight { 0 } else { chips.len() };
         // The pill is drawn 2dp inside its rect, so a 6.75dp gap measured as 22px on screen
         // against the drawing's 17; 4.5dp lands the gaps and 11dp the left edge at 26.
-        let gap = 4.5_f32;
-        let pad = 26.5_f32;
+        let gap = 8.0_f32;
+        let pad = 28.0_f32;
         let mut widths: Vec<f32> = chips
             .iter()
             .take(shown)
@@ -1923,10 +1931,10 @@ fn land_panel(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal)
         ("Effect controls", P_EDIT, 1, 2),
         ("Text", P_EDIT, 2, 3),
     ];
-    const CHIP_SIZE: f32 = 11.2;
-    let mut widths: Vec<f32> = chips.iter().map(|(l, ..)| (text_w(l, CHIP_SIZE) + 26.5).max(40.0)).collect();
+    const CHIP_SIZE: f32 = 13.0;
+    let mut widths: Vec<f32> = chips.iter().map(|(l, ..)| (text_w(l, CHIP_SIZE) + 28.0).max(40.0)).collect();
     let avail = r.width() - 16.0;
-    let total: f32 = widths.iter().sum::<f32>() + 4.5 * 2.0;
+    let total: f32 = widths.iter().sum::<f32>() + 8.0 * 2.0;
     if total > avail {
         let k = avail / total;
         for w in widths.iter_mut() {
@@ -1944,7 +1952,7 @@ fn land_panel(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal)
             EDIT_TAB.store(tab, Ordering::Relaxed);
             PANEL_OPEN.store(1, Ordering::Relaxed);
         }
-        x += widths[ci] + 4.5;
+        x += widths[ci] + 8.0;
     }
     let body = Rect::from_min_max(pos2(r.min.x, top + 42.0), pos2(r.max.x, r.max.y - 6.0));
     if body.height() > 8.0 {
@@ -3028,20 +3036,47 @@ fn set_f(app: &mut EffectcraftApp, lid: u64, path: &str, val: serde_json::Value)
 static DRAG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn big_slider(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, frac: f32, p: &Pal) -> Option<f32> {
-    ui.painter().rect_filled(r, 14.0, p.card);
-    ui.painter().text(pos2(r.min.x + 14.0, r.min.y + 10.0), Align2::LEFT_TOP, name, font(13.5), p.text);
-    ui.painter().text(pos2(r.max.x - 14.0, r.min.y + 10.0), Align2::RIGHT_TOP, shown, font(13.5), p.accent);
-    let x0 = r.min.x + 20.0;
-    let x1 = r.max.x - 20.0;
-    let y = r.max.y - 18.0;
+    // d-edit.html: .card.slide{padding:10px 14px} with a 14dp label, its value in #8bb8ff, and a
+    // 6dp track 10dp under the label in #222a42.
+    ui.painter().rect_filled(r, 14.0, Color32::from_rgb(21, 27, 43));
+    ui.painter().text(pos2(r.min.x + 14.0, r.min.y + 10.0), Align2::LEFT_TOP, name, font(14.0), Color32::from_rgb(232, 236, 245));
+    ui.painter().text(
+        pos2(r.max.x - 14.0, r.min.y + 10.0),
+        Align2::RIGHT_TOP,
+        shown,
+        font(14.0),
+        Color32::from_rgb(139, 184, 255),
+    );
+    let x0 = r.min.x + 14.0;
+    let x1 = r.max.x - 14.0;
+    let y = r.max.y - 14.0;
     // A 36dp band behind the track: the knob is small, the target a thumb needs is not, and the
     // band stays inside the card so it never steals a tap from the row under it.
     let tr = Rect::from_min_max(pos2(r.min.x, y - 18.0), pos2(r.max.x, y + 18.0));
     let resp = ui.interact(tr, egui::Id::new(("nova-slider", id)), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
     let f = frac.clamp(0.0, 1.0);
-    ui.painter().rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x1, y + 3.0)), 3.0, p.line);
-    ui.painter().rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x0 + (x1 - x0) * f, y + 3.0)), 3.0, p.accent);
+    ui.painter()
+        .rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x1, y + 3.0)), 3.0, Color32::from_rgb(34, 42, 66));
+    // .track i is a gradient from #2e8cff to #8a5cff; a flat accent left the fill a different
+    // colour at its right end than the drawing's.
+    let fill_to = x0 + (x1 - x0) * f;
+    let slices = 12;
+    for k in 0..slices {
+        let t0 = k as f32 / slices as f32;
+        let t1 = (k + 1) as f32 / slices as f32;
+        let a = x0 + (fill_to - x0) * t0;
+        let b = x0 + (fill_to - x0) * t1;
+        if b <= a {
+            continue;
+        }
+        let c = Color32::from_rgb(
+            (46.0 + (138.0 - 46.0) * t0) as u8,
+            (140.0 + (92.0 - 140.0) * t0) as u8,
+            (255.0) as u8,
+        );
+        ui.painter().rect_filled(Rect::from_min_max(pos2(a, y - 3.0), pos2(b, y + 3.0)), 0.0, c);
+    }
     ui.painter().circle_filled(pos2(x0 + (x1 - x0) * f, y), 10.0, Color32::WHITE);
     // Only a sideways drag moves the knob: a tap (a stray touch while scrolling) leaves the
     // value alone, and a downward drag is left to the panel's scroll area.
@@ -3145,8 +3180,10 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
         // The drawing's property card: the name, the value in the accent, and a 6dp track with a
         // 20dp knob you drag. big_slider draws exactly that; this maps its 0..1 back to the range.
         let mut slider = |ui: &mut Ui, id: &str, name: &str, shown: String, v: f64, lo: f64, hi: f64| -> Option<f64> {
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 64.0), Sense::hover());
-            ui.add_space(6.0);
+            // .card.slide is 10dp of padding over a 14dp label and a 6dp track 10dp under it, with
+            // 8dp between cards: 56dp of card, not the 64 we drew.
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 56.0), Sense::hover());
+            ui.add_space(8.0);
             let frac = (((v - lo) / (hi - lo).max(1e-6)) as f32).clamp(0.0, 1.0);
             big_slider(ui, id, rect, name, &shown, frac, p).map(|f| lo + (hi - lo) * f as f64)
         };
