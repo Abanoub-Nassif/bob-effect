@@ -1793,11 +1793,9 @@ fn sheet_title(app: &EffectcraftApp, page: u8) -> (String, String) {
     }
 }
 
-/// Landscape phone: the view rail, the stage with its transport, the dock at the right and the
-/// layers and timeline band along the bottom. The numbers are the settled ones: a 366 x 206 frame
-/// eight pixels under the bar, a 366 x 34 transport six pixels under the frame, and the timeline
-/// taking what is left, which is 114 on a 900 x 420 screen. A dock narrows the stage and the
-/// timeline; it never shrinks the picture.
+/// Landscape phone, drawn as the design draws it: the bar, the picture card with the tool strip
+/// over it, the transport under the card, the timeline card under the transport, the panel column
+/// on the right, and the named bar across the foot.
 fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal) {
     let vertical = app.session.active_comp().map(|c| c.height > c.width).unwrap_or(false);
     if vertical {
@@ -1835,7 +1833,7 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     let tl_bg = Color32::from_rgb(15, 20, 36);
     ui.painter().rect_filled(tl, 12.0, tl_bg);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    let (row_h, stride) = tl_metrics((tl.height() - TL_RULER - TL_GAP).max(24.0), n, 15.0);
+    let (row_h, stride) = tl_metrics(tl.height().max(24.0), n, 15.0);
     touch_timeline(app, ui, tl, p, row_h, stride, Some(tl_bg));
     ui.painter()
         .rect_stroke(tl, 12.0, egui::Stroke::new(1.0, Color32::from_rgb(28, 35, 56)), egui::StrokeKind::Inside);
@@ -2036,7 +2034,7 @@ fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: 
     let tl_bg = Color32::from_rgb(15, 20, 36);
     ui.painter().rect_filled(tl, 12.0, tl_bg);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    let (row_h, stride) = tl_metrics((tl.height() - TL_RULER - TL_GAP).max(24.0), n, 20.0);
+    let (row_h, stride) = tl_metrics(tl.height().max(24.0), n, 20.0);
     touch_timeline(app, ui, tl, p, row_h, stride, Some(tl_bg));
     ui.painter()
         .rect_stroke(tl, 12.0, egui::Stroke::new(1.0, Color32::from_rgb(28, 35, 56)), egui::StrokeKind::Inside);
