@@ -4377,11 +4377,18 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         let r = Rect::from_min_size(pos2(body.min.x + m, y), vec2(rw, 74.0));
         let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        let down = resp.is_pointer_button_down_on();
         if primary {
             // .row.prim is the accent gradient with an 18dp radius.
             grad_rect(ui, r, 18.0, C_G0, C_G1);
+            if down {
+                ui.painter().rect_filled(r, 18.0, Color32::from_white_alpha(20));
+            }
         } else {
-            ui.painter().rect_filled(r, 18.0, p.card);
+            // A row under the finger lightens, so a tap shows it landed even before the next
+            // screen arrives.
+            let card = if down { p.card.gamma_multiply(1.35) } else { p.card };
+            ui.painter().rect_filled(r, 18.0, card);
         }
         let tile = Rect::from_min_size(pos2(r.min.x + 16.0, r.min.y + 14.0), vec2(46.0, 46.0));
         ui.painter().rect_filled(
@@ -4428,7 +4435,8 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         let r = Rect::from_min_size(pos2(body.min.x + m + i as f32 * (half + 10.0), y), vec2(half, 56.0));
         let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
-        ui.painter().rect_filled(r, 18.0, p.card);
+        let card = if resp.is_pointer_button_down_on() { p.card.gamma_multiply(1.35) } else { p.card };
+        ui.painter().rect_filled(r, 18.0, card);
         let cy = r.center().y;
         let tw = text_w(label, 14.0);
         draw_icon(ui, ic, pos2(r.center().x - tw * 0.5 - 14.0, cy), 20.0, p.text);
@@ -4454,6 +4462,12 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         }
     }
     // The sheet: everything the drawing leaves off the home, still one tap away.
+    let sheet_mode = HOME_SHEET.load(Ordering::Relaxed);
+    // The phone's back key arrives as Escape (the framework turns the window's Cancel intent into
+    // it). With the sheet open it closes the sheet, it does not leave the app.
+    if sheet_mode != 0 && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        HOME_SHEET.store(0, Ordering::Relaxed);
+    }
     let sheet_mode = HOME_SHEET.load(Ordering::Relaxed);
     if sheet_mode != 0 {
         let h = (body.height() * 0.88).min(body.height() - 40.0);
@@ -5813,6 +5827,23 @@ mod nova_shell {
         click(&mut hz, "New project");
         hz.run_steps(4);
         shot(&mut hz, "phone-home-new-sheet");
+        // The phone's back key reaches the app as Escape, and with the sheet open it closes the
+        // sheet instead of leaving the app.
+        {
+            let app = hz.state_mut();
+            app.synthetic.push(egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        hz.run_steps(2);
+        hz.state_mut().mark_synthetic_applied();
+        assert!(hz.query_by_label("nova:Start blank").is_none(), "back did not close the New project sheet");
+        click(&mut hz, "New project");
+        hz.run_steps(4);
         assert!(hz.query_by_label_contains("nova:Recent: Nova Demo").is_some(), "the saved project is not in the recent list");
         // The left card shows three; From template opens the rest in the right column.
         click(&mut hz, "From template");
