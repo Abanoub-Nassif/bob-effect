@@ -4584,7 +4584,8 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             // Inside the sheet the card drops its own header: the sheet is already called New
             // project, and the drawing's card starts at the aspect ratio.
             let card_h: f32 = if in_sheet { 98.0 } else { 132.0 };
-            let left_h: f32 = card_h + 10.0 + 86.0 + 10.0 + 124.0;
+            let open_only = in_sheet && HOME_SHEET.load(Ordering::Relaxed) == 2;
+            let left_h: f32 = if open_only { 0.0 } else { card_h + 10.0 + 86.0 + 10.0 + 124.0 };
             let right_h = 36.0 + grid_h.max(64.0);
             let body_h = if wide { left_h.max(right_h) } else { left_h + 14.0 + right_h };
             let (rowr, _) = ui.allocate_exact_size(vec2(w, body_h), Sense::hover());
@@ -4593,107 +4594,110 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             let mut ly = rowr.min.y;
 
             // New project: a shape, then blank or from a template.
-            let np = Rect::from_min_size(pos2(lx, ly), vec2(left_w, card_h));
-            ui.painter().rect_filled(np, 16.0, p.card);
-            // 34dp of header on the wide home, none inside the sheet.
-            let hdr = card_h - 98.0;
-            if !in_sheet {
-                let plus = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 14.0), vec2(32.0, 32.0));
-                ui.painter().rect_filled(plus, 11.0, p.accent);
-                draw_icon(ui, Ic::Plus, plus.center(), 17.0, Color32::WHITE);
-                ui.painter().text(pos2(plus.max.x + 10.0, plus.center().y), Align2::LEFT_CENTER, "New project", font(15.0), p.text);
-            }
-            ui.painter().text(pos2(np.min.x + 14.0, np.min.y + 22.0 + hdr), Align2::LEFT_TOP, "ASPECT RATIO", font(T_LABEL), p.dim);
-            let cur = (HOME_ASPECT.load(Ordering::Relaxed) as usize).min(ASPECTS.len() - 1);
-            let chip_w = (np.width() - 28.0 - 18.0) / 4.0;
-            for (i, (label, _cw, _ch)) in ASPECTS.iter().enumerate() {
-                let cr = Rect::from_min_size(pos2(np.min.x + 14.0 + i as f32 * (chip_w + 6.0), np.min.y + 36.0 + hdr), vec2(chip_w, 26.0));
-                let on = i == cur;
-                let resp = ui.interact(cr, egui::Id::new((salt, "aspect", i)), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Aspect {label}"))));
-                ui.painter().rect_filled(cr, 9.0, if on { p.accent.gamma_multiply(0.26) } else { p.bg });
-                ui.painter().text(cr.center(), Align2::CENTER_CENTER, *label, font(T_BODY), if on { p.accent } else { p.text });
-                if resp.clicked() {
-                    HOME_ASPECT.store(i as u8, Ordering::Relaxed);
+            // Open project shows the drafts only: the sheet is already called Open project, and
+            // Start blank and the templates belong to the sheet next door.
+            if !open_only {
+                let np = Rect::from_min_size(pos2(lx, ly), vec2(left_w, card_h));
+                ui.painter().rect_filled(np, 16.0, p.card);
+                // 34dp of header on the wide home, none inside the sheet.
+                let hdr = card_h - 98.0;
+                if !in_sheet {
+                    let plus = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 14.0), vec2(32.0, 32.0));
+                    ui.painter().rect_filled(plus, 11.0, p.accent);
+                    draw_icon(ui, Ic::Plus, plus.center(), 17.0, Color32::WHITE);
+                    ui.painter().text(pos2(plus.max.x + 10.0, plus.center().y), Align2::LEFT_CENTER, "New project", font(15.0), p.text);
                 }
-            }
-            let bw = (np.width() - 28.0 - 8.0) * 0.5;
-            let sb = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 68.0 + hdr), vec2(bw, 28.0));
-            let resp = ui.interact(sb, egui::Id::new((salt, "start-blank")), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Start blank")));
-            ui.painter().rect_filled(sb, 10.0, p.accent);
-            ui.painter().text(sb.center(), Align2::CENTER_CENTER, "Start blank", font(T_STRONG), Color32::WHITE);
-            if resp.clicked() {
-                let (_, cw, ch) = ASPECTS[cur];
-                act = Some(("comp.new", json!({"width": cw, "height": ch, "duration": 10, "name": "Untitled"})));
-            }
-            let tb = Rect::from_min_size(pos2(sb.max.x + 8.0, sb.min.y), vec2(bw, 28.0));
-            let resp = ui.interact(tb, egui::Id::new((salt, "from-template")), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("From template")));
-            ui.painter().rect_filled(tb, 10.0, p.bg);
-            ui.painter().text(tb.center(), Align2::CENTER_CENTER, "From template", font(T_BODY), p.text);
-            if resp.clicked() {
-                HOME_TPL.store(1, Ordering::Relaxed);
-            }
-            ly += card_h + 10.0;
-
-            // Import media.
-            let im = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 86.0));
-            ui.painter().rect_filled(im, 16.0, p.card);
-            let ir = Rect::from_min_size(pos2(im.min.x + 14.0, im.min.y + 12.0), vec2(28.0, 28.0));
-            ui.painter().rect_filled(ir, 9.0, p.bg);
-            draw_icon(ui, Ic::Footage, ir.center(), 15.0, p.dim);
-            ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 18.0), Align2::LEFT_TOP, "Import media", font(14.0), p.text);
-            ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 36.0), Align2::LEFT_TOP, "Photos, video or audio, several at once", font(T_LABEL), p.dim);
-            // The whole card is the button: its title already says Import media, so a second
-            // label under it drew the same two words twice, and the card is a bigger target.
-            let imp = ui.interact(im, egui::Id::new((salt, "home-import")), Sense::click());
-            imp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Import media")));
-            if imp.clicked() {
-                note("tap Import media");
-                act = Some(("file.import", json!({})));
-            }
-            ly += 86.0 + 10.0;
-
-            // Templates: the first few, and the rest in the right column.
-            let tp = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 124.0));
-            ui.painter().rect_filled(tp, 16.0, p.card);
-            ui.painter().text(pos2(tp.min.x + 14.0, tp.min.y + 12.0), Align2::LEFT_TOP, "Templates", font(14.0), p.text);
-            let all_r = Rect::from_min_size(pos2(tp.max.x - 74.0, tp.min.y + 6.0), vec2(64.0, 26.0));
-            if htap(ui, "home-see-all", all_r, "All templates", false, p, T_LABEL) {
-                HOME_TPL.store(1, Ordering::Relaxed);
-            }
-            let tw = (tp.width() - 28.0 - 12.0) / 3.0;
-            if tpl_view {
-                // Every template is on the right. Drawing the first three here as well would put
-                // two cards with the same name on the screen.
-                ui.painter().text(
-                    pos2(tp.min.x + 14.0, tp.min.y + 44.0),
-                    Align2::LEFT_TOP,
-                    format!("All {} templates are on the right", templates.len()),
-                    font(T_LABEL),
-                    p.dim,
-                );
-            }
-            for (i, t) in templates.iter().take(if tpl_view { 0 } else { 3 }).enumerate() {
-                let cr = Rect::from_min_size(pos2(tp.min.x + 14.0 + i as f32 * (tw + 6.0), tp.min.y + 34.0), vec2(tw, 78.0));
-                let resp = ui.interact(cr, egui::Id::new((salt, "home-tpl", &t.id)), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
-                let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 52.0));
-                match tpl_thumb(app, &ctx, &t.id) {
-                    Some(tex) => {
-                        ui.painter().image(tex.id(), thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                    }
-                    None => {
-                        ui.painter().rect_filled(thumb, 10.0, p.bg);
+                ui.painter().text(pos2(np.min.x + 14.0, np.min.y + 22.0 + hdr), Align2::LEFT_TOP, "ASPECT RATIO", font(T_LABEL), p.dim);
+                let cur = (HOME_ASPECT.load(Ordering::Relaxed) as usize).min(ASPECTS.len() - 1);
+                let chip_w = (np.width() - 28.0 - 18.0) / 4.0;
+                for (i, (label, _cw, _ch)) in ASPECTS.iter().enumerate() {
+                    let cr = Rect::from_min_size(pos2(np.min.x + 14.0 + i as f32 * (chip_w + 6.0), np.min.y + 36.0 + hdr), vec2(chip_w, 26.0));
+                    let on = i == cur;
+                    let resp = ui.interact(cr, egui::Id::new((salt, "aspect", i)), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Aspect {label}"))));
+                    ui.painter().rect_filled(cr, 9.0, if on { p.accent.gamma_multiply(0.26) } else { p.bg });
+                    ui.painter().text(cr.center(), Align2::CENTER_CENTER, *label, font(T_BODY), if on { p.accent } else { p.text });
+                    if resp.clicked() {
+                        HOME_ASPECT.store(i as u8, Ordering::Relaxed);
                     }
                 }
-                ui.painter().text(pos2(cr.min.x, thumb.max.y + 6.0), Align2::LEFT_TOP, fit_text(&t.name, cr.width(), T_LABEL), font(T_LABEL), p.text);
+                let bw = (np.width() - 28.0 - 8.0) * 0.5;
+                let sb = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 68.0 + hdr), vec2(bw, 28.0));
+                let resp = ui.interact(sb, egui::Id::new((salt, "start-blank")), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Start blank")));
+                ui.painter().rect_filled(sb, 10.0, p.accent);
+                ui.painter().text(sb.center(), Align2::CENTER_CENTER, "Start blank", font(T_STRONG), Color32::WHITE);
                 if resp.clicked() {
-                    act = Some(("templates.create", json!({"id": &t.id})));
+                    let (_, cw, ch) = ASPECTS[cur];
+                    act = Some(("comp.new", json!({"width": cw, "height": ch, "duration": 10, "name": "Untitled"})));
+                }
+                let tb = Rect::from_min_size(pos2(sb.max.x + 8.0, sb.min.y), vec2(bw, 28.0));
+                let resp = ui.interact(tb, egui::Id::new((salt, "from-template")), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("From template")));
+                ui.painter().rect_filled(tb, 10.0, p.bg);
+                ui.painter().text(tb.center(), Align2::CENTER_CENTER, "From template", font(T_BODY), p.text);
+                if resp.clicked() {
+                    HOME_TPL.store(1, Ordering::Relaxed);
+                }
+                ly += card_h + 10.0;
+
+                // Import media.
+                let im = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 86.0));
+                ui.painter().rect_filled(im, 16.0, p.card);
+                let ir = Rect::from_min_size(pos2(im.min.x + 14.0, im.min.y + 12.0), vec2(28.0, 28.0));
+                ui.painter().rect_filled(ir, 9.0, p.bg);
+                draw_icon(ui, Ic::Footage, ir.center(), 15.0, p.dim);
+                ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 18.0), Align2::LEFT_TOP, "Import media", font(14.0), p.text);
+                ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 36.0), Align2::LEFT_TOP, "Photos, video or audio, several at once", font(T_LABEL), p.dim);
+                // The whole card is the button: its title already says Import media, so a second
+                // label under it drew the same two words twice, and the card is a bigger target.
+                let imp = ui.interact(im, egui::Id::new((salt, "home-import")), Sense::click());
+                imp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Import media")));
+                if imp.clicked() {
+                    note("tap Import media");
+                    act = Some(("file.import", json!({})));
+                }
+                ly += 86.0 + 10.0;
+
+                // Templates: the first few, and the rest in the right column.
+                let tp = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 124.0));
+                ui.painter().rect_filled(tp, 16.0, p.card);
+                ui.painter().text(pos2(tp.min.x + 14.0, tp.min.y + 12.0), Align2::LEFT_TOP, "Templates", font(14.0), p.text);
+                let all_r = Rect::from_min_size(pos2(tp.max.x - 74.0, tp.min.y + 6.0), vec2(64.0, 26.0));
+                if htap(ui, "home-see-all", all_r, "All templates", false, p, T_LABEL) {
+                    HOME_TPL.store(1, Ordering::Relaxed);
+                }
+                let tw = (tp.width() - 28.0 - 12.0) / 3.0;
+                if tpl_view {
+                    // Every template is on the right. Drawing the first three here as well would put
+                    // two cards with the same name on the screen.
+                    ui.painter().text(
+                        pos2(tp.min.x + 14.0, tp.min.y + 44.0),
+                        Align2::LEFT_TOP,
+                        format!("All {} templates are on the right", templates.len()),
+                        font(T_LABEL),
+                        p.dim,
+                    );
+                }
+                for (i, t) in templates.iter().take(if tpl_view { 0 } else { 3 }).enumerate() {
+                    let cr = Rect::from_min_size(pos2(tp.min.x + 14.0 + i as f32 * (tw + 6.0), tp.min.y + 34.0), vec2(tw, 78.0));
+                    let resp = ui.interact(cr, egui::Id::new((salt, "home-tpl", &t.id)), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
+                    let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 52.0));
+                    match tpl_thumb(app, &ctx, &t.id) {
+                        Some(tex) => {
+                            ui.painter().image(tex.id(), thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                        }
+                        None => {
+                            ui.painter().rect_filled(thumb, 10.0, p.bg);
+                        }
+                    }
+                    ui.painter().text(pos2(cr.min.x, thumb.max.y + 6.0), Align2::LEFT_TOP, fit_text(&t.name, cr.width(), T_LABEL), font(T_LABEL), p.text);
+                    if resp.clicked() {
+                        act = Some(("templates.create", json!({"id": &t.id})));
+                    }
                 }
             }
-
             // The right column: drafts, or the templates you can start from. On a phone it
             // stacks under the left column; side by side, it starts at the same top edge.
             let ry = if wide { rowr.min.y } else { rowr.min.y + left_h + 14.0 };
@@ -5819,6 +5823,15 @@ mod nova_shell {
         hz.run_steps(4);
         click(&mut hz, "Recent: Nova Demo");
         assert!(!hz.state().ui.start_screen, "the recent row did not open the project");
+        // New composition is the one home row that opens a dialog instead of starting a comp.
+        hz.state_mut().ui.start_screen = true;
+        HOME_SHEET.store(0, Ordering::Relaxed);
+        hz.run_steps(4);
+        click(&mut hz, "New composition");
+        hz.run_steps(3);
+        assert!(hz.state().dialog.is_some(), "New composition opened no dialog");
+        shot(&mut hz, "phone-home-new-comp");
+        hz.state_mut().dialog = None;
     }
 
     /// The whole desktop menu tree on a phone: the All commands page searches and runs any menu
