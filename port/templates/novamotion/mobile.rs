@@ -828,14 +828,22 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     // The drawing's landscape bar is 48dp, its portrait one 56: the same bar, a shorter row for a
     // window with less height to give.
     let head_h = if look == Look::Phone && full.width() > full.height() * 1.05 { 48.0 } else { HEADER_H };
+    // A tablet in landscape keeps the drawing's left rail: the bar starts where the rail ends, so
+    // the rail runs the full height of the window instead of stopping under the bar.
+    let rail_cols = look == Look::Tablet && full.width() >= 700.0 && full.width() > full.height();
+    let head_area = if rail_cols {
+        Rect::from_min_max(pos2(full.min.x + 92.0, full.min.y), full.max)
+    } else {
+        full
+    };
 
     if !at_home && page == P_EXPORT {
         // The export queue is part of the editor: it keeps the editor's bar, so Back returns to
         // the composition instead of leaving the user with no way out.
-        let body = design_header(app, ui, full, head_h, &p);
+        let body = design_header(app, ui, head_area, head_h, &p);
         export_page(app, ui, body, &p);
     } else if !at_home && (page <= P_MORE || page == P_DOCK || page == P_CLIP) {
-        let body = design_header(app, ui, full, head_h, &p);
+        let body = design_header(app, ui, head_area, head_h, &p);
         editor(app, ui, body, page, &p, look);
     } else {
         let bar_h = if phone { 56.0 } else { 62.0 };
@@ -1853,6 +1861,49 @@ fn land_tools(app: &mut EffectcraftApp, ui: &mut Ui, card: Rect, p: &Pal) {
     tool_row(app, ui, strip, p);
 }
 
+
+/// The drawing's rail: the six named sections stacked down the left edge, the open one on a pill.
+/// It is the tablet's nav, so it keeps the labels the bottom bar has on a phone.
+fn design_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
+    let _ = app;
+    ui.painter().rect_filled(r, 0.0, p.bar);
+    ui.painter().line_segment([pos2(r.max.x, r.min.y), r.max], egui::Stroke::new(1.0, p.line));
+    let items: [(&str, u8, Ic); 6] = [
+        ("Preview", P_PREVIEW, Ic::Preview),
+        ("Layers", P_LAYERS, Ic::Layers),
+        ("Edit", P_EDIT, Ic::Edit),
+        ("Effects", P_EFFECTS, Ic::Effects),
+        ("Media", P_MEDIA, Ic::Media),
+        ("More", P_MORE, Ic::More),
+    ];
+    let mut y = r.min.y + 70.0;
+    for (label, id, ic) in items {
+        let cell = Rect::from_min_size(pos2(r.min.x + 6.0, y), vec2(r.width() - 12.0, 56.0));
+        let on = page == id;
+        let resp = ui.interact(cell, egui::Id::new(("nova", format!("rail{id}"))), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        let pill = Rect::from_center_size(pos2(cell.center().x, cell.min.y + 16.0), vec2(56.0, 32.0));
+        if on {
+            ui.painter().rect_filled(pill, 16.0, p.accent.gamma_multiply(0.25));
+        } else if resp.is_pointer_button_down_on() {
+            ui.painter().rect_filled(pill, 16.0, p.line);
+        }
+        draw_icon(ui, ic, pill.center(), 20.0, if on { p.accent } else { p.dim });
+        ui.painter().text(
+            pos2(cell.center().x, cell.min.y + 38.0),
+            Align2::CENTER_TOP,
+            label,
+            font(11.0),
+            if on { p.text } else { p.dim },
+        );
+        if resp.clicked() {
+            PAGE.store(id, Ordering::Relaxed);
+            PANEL_OPEN.store(1, Ordering::Relaxed);
+        }
+        y += 62.0;
+    }
+}
+
 /// The landscape panel column: the layer's three chips over the page they open, scrolling under
 /// the column's foot the way the portrait sheet scrolls under its strip.
 fn land_panel(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal) {
@@ -1950,35 +2001,50 @@ fn vertical_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
 /// Tablet: the view rail at the left, the frame with its transport in the middle, the tool rail
 /// and the property column at the right, and the timeline running the full width under them.
 fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal) {
-    let tl_h = TL_H_TABLET.min((body.height() * 0.42).max(150.0));
-    let band = Rect::from_min_max(pos2(body.min.x, body.max.y - tl_h), body.max);
-    let mid = Rect::from_min_max(body.min, pos2(body.max.x, band.min.y));
-    let view = Rect::from_min_size(mid.min, vec2(RAIL_T, mid.height()));
-    view_rail(app, ui, view, p);
-    let right_w = RAIL_W + DOCK_W_TABLET;
-    let rail = Rect::from_min_max(pos2(body.max.x - right_w, mid.min.y), pos2(body.max.x - DOCK_W_TABLET, mid.max.y));
-    tool_rail(app, ui, rail, p);
-    tablet_panel(app, ui, Rect::from_min_max(pos2(body.max.x - DOCK_W_TABLET, mid.min.y), mid.max), page, p);
-    let stage = Rect::from_min_max(pos2(view.max.x, mid.min.y), pos2(rail.min.x, mid.max.y));
+    // The drawing's tablet screen at 1024x700: a 92dp rail of named sections down the left, the
+    // picture card 547 wide, the panel column 361 wide on the right, a 44dp transport under the
+    // picture and the timeline card taking the rest of the height.
+    let m = 12.0_f32;
+    let rail_w = 92.0_f32;
+    let tr_h = 44.0_f32;
+    let gap = 4.0_f32;
+    design_rail(
+        app,
+        ui,
+        Rect::from_min_max(pos2(body.min.x - rail_w, body.min.y - HEADER_H), pos2(body.min.x, body.max.y)),
+        page,
+        p,
+    );
+    let panel_w = (body.width() * 0.39).clamp(280.0, 430.0);
+    let mid_w = (body.width() - panel_w - m * 2.0).max(180.0);
+    let card_h = (body.height() * 0.53).clamp(120.0, 460.0);
+    let card = Rect::from_min_size(pos2(body.min.x + m, body.min.y), vec2(mid_w, card_h));
+    ui.painter().rect_filled(card, 14.0, Color32::from_rgb(5, 7, 13));
+    let inner = card.shrink(12.0);
     let ratio = comp_ratio(app);
-    let pad = 14.0;
-    let transport_h = 38.0;
-    let room = (stage.height() - pad * 2.0 - transport_h - 6.0).max(60.0);
-    let mut fh = FRAME_T_H.min(room);
-    let mut fw = (fh * ratio).min(FRAME_T_W).min((stage.width() - pad * 2.0).max(80.0));
-    fh = (fw / ratio).max(18.0);
-    fw = fh * ratio;
-    let frame = Rect::from_min_size(pos2(stage.center().x - fw * 0.5, stage.min.y + pad), vec2(fw, fh));
+    let scale = (inner.width() / ratio).min(inner.height()).max(0.01);
+    let frame = Rect::from_center_size(inner.center(), vec2((ratio * scale).max(24.0), scale.max(12.0)));
     let viewer = panels::viewers::active_panel(app);
     panel(app, ui, viewer, frame);
     if GRID.load(Ordering::Relaxed) == 1 {
         draw_guides(ui, frame);
     }
-    play_row(app, ui, Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), transport_h + 2.0)), p);
+    land_tools(app, ui, card, p);
+    let tr = Rect::from_min_size(pos2(card.min.x, card.max.y), vec2(mid_w, tr_h));
+    design_transport(app, ui, tr, p);
+    let tl = Rect::from_min_max(pos2(card.min.x, tr.max.y + gap), pos2(card.max.x, body.max.y));
+    let tl_bg = Color32::from_rgb(15, 20, 36);
+    ui.painter().rect_filled(tl, 12.0, tl_bg);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
-    layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_T, band.max.y)), p, TL_RULER + TL_GAP, row_h, stride);
-    touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_T, band.min.y), band.max), p, row_h, stride, None);
+    let (row_h, stride) = tl_metrics((tl.height() - TL_RULER - TL_GAP).max(24.0), n, 20.0);
+    touch_timeline(app, ui, tl, p, row_h, stride, Some(tl_bg));
+    ui.painter()
+        .rect_stroke(tl, 12.0, egui::Stroke::new(1.0, Color32::from_rgb(28, 35, 56)), egui::StrokeKind::Inside);
+    let panel_r = Rect::from_min_max(
+        pos2(body.max.x - panel_w, body.min.y + 4.0),
+        pos2(body.max.x, body.max.y - 4.0),
+    );
+    land_panel(app, ui, panel_r, page, p);
 }
 
 /// The tablet's right column: the layer inspector, or the open page, in the dock beside the
