@@ -1358,7 +1358,8 @@ fn design_nav(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal)
     // against the bar instead of assumed: a fixed 32dp pill put the label inside the pill on the
     // short one, which is what made the landscape labels read as doubled.
     let short = r.height() < 64.0;
-    let label_h = 14.0_f32;
+    // 16dp of label: at 78dp the label used to end one dp past the bar's foot and read clipped.
+    let label_h = 16.0_f32;
     let top_pad = if short { 3.0 } else { 6.0 };
     let pill_h = if short { 24.0 } else { 32.0 };
     let glyph = if short { 17.0 } else { 20.0 };
