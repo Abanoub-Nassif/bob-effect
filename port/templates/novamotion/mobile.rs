@@ -1664,42 +1664,19 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
 /// The portrait sheet: whose properties these are, the section chips, the page itself, and the tab
 /// strip with the add button at its foot. Tapping Done folds it down to the strip.
 fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, p: &Pal) {
-    let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
+    // The drawing always shows the panel: there is no grip to fold it away and no Done to close it,
+    // so the chips and the page under them are part of the screen.
+    let open = true;
     // The drawing's sheet page is (12,15,21): darker than the panel grey (18,21,29) the sheet was
     // painted, which put a 6,6,8 tint over every pixel of the sheet that is not a card.
     ui.painter().rect_filled(sheet, 0.0, Color32::from_rgb(12, 15, 21));
     ui.painter().line_segment([sheet.min, pos2(sheet.max.x, sheet.min.y)], egui::Stroke::new(1.0, p.line));
     let strip = Rect::from_min_max(pos2(sheet.min.x, sheet.max.y - NAV_H), sheet.max);
-    let mut top = sheet.min.y;
+    let mut top = sheet.min.y + 6.0;
     if open {
-        let grip = Rect::from_center_size(pos2(sheet.center().x, top + 9.0), vec2(60.0, 20.0));
-        let g = ui.interact(grip, egui::Id::new(("nova", "sheet-grip")), Sense::click());
-        g.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Close the panel")));
-        ui.painter().rect_filled(Rect::from_center_size(pos2(grip.center().x, grip.center().y), vec2(36.0, 4.0)), 2.0, p.line);
-        if g.clicked() {
-            PANEL_OPEN.store(0, Ordering::Relaxed);
-        }
-        // The drawing's name sits 4dp higher under its sheet edge than ours did: 47px from the
-        // sheet top to the name's ink there, 55 here. The gap under the chips is restored below, so
-        // only the name and the chips move and the page keeps its place.
-        top += 14.0;
-        let head = Rect::from_min_size(pos2(sheet.min.x, top), vec2(sheet.width(), 28.0));
-        let (title, sub) = sheet_title(app, page);
-        // Measured off r7-02 at 2 px/dp: the drawing's sheet name is 152px wide and 22px of ink,
-        // which is 12.2dp; 15.5dp gave us 110px and 28px of ink. The drawing sets it heavier than
-        // the body text, so it is drawn bold.
-        const SHEET_NAME: f32 = 12.2;
-        let shown = fit_text(&title, head.width() - 140.0, SHEET_NAME);
-        bold_text(ui, pos2(head.min.x + 12.0, head.center().y), Align2::LEFT_CENTER, &shown, SHEET_NAME, p.text);
-        if !sub.is_empty() {
-            let sx = head.min.x + 12.0 + text_w(&shown, SHEET_NAME) + 6.0;
-            ui.painter().text(pos2(sx, head.center().y), Align2::LEFT_CENTER, &sub, font(T_LABEL), p.dim);
-        }
-        let done = Rect::from_min_size(pos2(head.max.x - 62.0, head.center().y - 13.0), vec2(50.0, 26.0));
-        if pill(ui, "sheet-done", done, "Done", p) {
-            PANEL_OPEN.store(0, Ordering::Relaxed);
-        }
-        top = head.max.y + 2.0;
+        // The drawing has no grip and no name row here: the chips sit right under the sheet's top
+        // edge, which is also what gives the page the room the drawing gives it.
+
         // With the keyboard up the sheet is short: the tool row and the chips give way so the page,
         // and the field being typed into, keeps real height instead of vanishing.
         let tight = (strip.min.y - 4.0) - top < 240.0;
@@ -1711,12 +1688,11 @@ fn portrait_sheet(app: &mut EffectcraftApp, ui: &mut Ui, sheet: Rect, page: u8, 
         // reachable inside those pages.
         // Each chip also names the dock row it opens, so the section index lights the same row
         // whether the section was opened from the sheet or from the index itself.
-        let chips: [(&str, u8, u8, u8); 5] = [
-            ("Transform", P_EDIT, 0, 0),
-            ("Keyframes", P_EDIT, 0, 1),
-            ("Effects", P_EFFECTS, 3, 2),
-            ("Mask", P_EFFECTS, 3, 3),
-            ("More", P_MORE, 4, 10),
+        // The drawing's three chips are the three tabs of the layer's panel, in its order.
+        let chips: [(&str, u8, u8, u8); 3] = [
+            ("Properties", P_EDIT, 0, 0),
+            ("Effect controls", P_EDIT, 1, 2),
+            ("Text", P_EDIT, 2, 3),
         ];
         // Measured off r7-02: each pill is sized to its own label with 26.5dp of padding and
         // 6.75dp between them, from 13dp off the sheet's edge, which is why Transform is 155px
