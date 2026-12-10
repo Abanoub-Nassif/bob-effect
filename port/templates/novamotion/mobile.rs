@@ -5227,7 +5227,7 @@ mod nova_shell {
             shot(&mut hz, &format!("{tag}-{}", label.to_lowercase()));
         }
         click_if(&mut hz, "Layers");
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         assert!(sheet_open());
         shot(&mut hz, &format!("{tag}-add"));
         for l in ["3D object (cube, sphere, ...)", "Text", "Solid (colour layer)", "Null object", "Footage (video, image, audio)", "New composition"] {
@@ -5437,14 +5437,14 @@ mod nova_shell {
         if current_page() >= P_SETTINGS {
             click(&mut hz, "< Back");
         }
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         click(&mut hz, "3D object (cube, sphere, ...)");
         assert!(!sheet_open());
         assert!(hz.state().dialog.is_some(), "3D object dialog did not open");
         shot(&mut hz, &format!("{tag}-3d-dialog"));
         hz.state_mut().dialog = None;
         hz.run_steps(2);
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         click(&mut hz, "Text");
         hz.run_steps(2);
         hz.state_mut().dialog = None;
@@ -5593,7 +5593,7 @@ mod nova_shell {
         hz.state_mut().ui.status.clear();
         // The + sheet's new layer tiles.
         click(&mut hz, "Layers");
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         assert!(sheet_open(), "the + sheet did not open");
         for l in ["Shape layer", "Camera", "Light", "Adjustment layer"] {
             assert!(hz.query_by_label(&format!("nova:{l}")).is_some(), "add tile missing: {l}");
@@ -5602,13 +5602,13 @@ mod nova_shell {
         let c0 = hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         click(&mut hz, "Camera");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 1), "the Camera tile did not add a camera");
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         click(&mut hz, "Light");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 2), "the Light tile did not add a light");
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         click(&mut hz, "Shape layer");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 3), "the Shape tile did not add a shape layer");
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         click(&mut hz, "Adjustment layer");
         assert_eq!(hz.state().session.active_comp().map(|c| c.layers.len()), Some(c0 + 4), "the Adjustment tile did not add a layer");
         hz.run_steps(2);
@@ -5695,7 +5695,7 @@ mod nova_shell {
         let mut hz = app(412.0, 892.0);
         hz.state_mut().ui.start_screen = false;
         hz.run_steps(4);
-        click(&mut hz, "+");
+        click(&mut hz, "Add a layer");
         click(&mut hz, "3D object (cube, sphere, ...)");
         assert!(hz.state().dialog.is_some(), "the 3D object dialog did not open");
         shot(&mut hz, "phone-portrait-3d-dialog");
@@ -6109,7 +6109,7 @@ mod nova_shell {
         hz.run_steps(4);
         for want in [4usize, 5] {
             while hz.state().session.active_comp().map(|c| c.layers.len()).unwrap_or(0) < want {
-                click(&mut hz, "+");
+                click(&mut hz, "Add a layer");
                 click(&mut hz, "Text");
                 hz.state_mut().dialog = None;
                 hz.run_steps(3);
