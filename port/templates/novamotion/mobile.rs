@@ -4263,8 +4263,173 @@ static HOME_TPL: AtomicU8 = AtomicU8::new(0);
 /// The shapes a new project can start in, as canvas sizes.
 const ASPECTS: [(&str, u32, u32); 4] = [("16:9", 1920, 1080), ("9:16", 1080, 1920), ("1:1", 1080, 1080), ("4:5", 1080, 1350)];
 
-/// The home screen: the ways to start on the left, the drafts you already have on the right.
+static HOME_SHEET: AtomicU8 = AtomicU8::new(0);
+
+/// The drawing's home (a-home): the mark, the promise, and the rows that start or open a project.
+/// Everything the older home offered still opens from the New project and Open project sheets, so
+/// no function is lost to the drawing's shorter screen.
 fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool) {
+    // Wide screens keep the two-column home: the drawing is a phone screen, and a 390dp column
+    // centred on a tablet would throw away the room the tablet has.
+    if !phone || body.width() >= 700.0 {
+        home_content(app, ui, body, p, phone, false);
+        return;
+    }
+    let w = body.width();
+    let cx = body.center().x;
+    // .top: 56dp, the 30dp mark 14dp in, the 18dp name 10dp after it.
+    let top = Rect::from_min_size(body.min, vec2(w, 56.0));
+    logo_mark(ui, pos2(top.min.x + 29.0, top.center().y), 30.0, p);
+    bold_text(ui, pos2(top.min.x + 54.0, top.center().y), Align2::LEFT_CENTER, APP_NAME, 18.0, p.text);
+    // The 84dp mark, then the promise, on the drawing's own steps: 36, 18, 6, 34.
+    let mut y = top.max.y + 36.0;
+    let mark = Rect::from_center_size(pos2(cx, y + 42.0), vec2(84.0, 84.0));
+    ui.painter().rect_filled(mark, 24.0, p.accent);
+    bold_text(ui, mark.center(), Align2::CENTER_CENTER, "B", 48.0, Color32::WHITE);
+    y += 84.0 + 18.0;
+    bold_text(ui, pos2(cx, y), Align2::CENTER_TOP, "Make motion graphics", 26.0, p.text);
+    y += 32.0 + 6.0;
+    ui.painter()
+        .text(pos2(cx, y), Align2::CENTER_TOP, "Layers, effects, text and 3D objects", font(13.0), Color32::from_rgb(141, 152, 179));
+    y += 18.0 + 34.0;
+    let m = 16.0;
+    let rw = w - m * 2.0;
+    // .row: 14dp of padding around a 46dp tile, an 18dp radius, 12dp between rows.
+    let row = |ui: &mut Ui, y: f32, id: &str, label: &str, sub: &str, ic: Ic, primary: bool| -> bool {
+        let r = Rect::from_min_size(pos2(body.min.x + m, y), vec2(rw, 74.0));
+        let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        if primary {
+            // .row.prim is the accent gradient (135deg, #2e8cff to #7a5cff) with an 18dp radius.
+            // The gradient is painted in vertical slices, and the slices near either end give back
+            // the corner the radius would have cut.
+            let radius = 18.0_f32;
+            let steps = 40;
+            for k in 0..steps {
+                let t = k as f32 / steps as f32;
+                let x0 = r.min.x + r.width() * t;
+                let x1 = r.min.x + r.width() * (t + 1.0 / steps as f32);
+                let dx = (x0 - r.min.x).min(r.max.x - x1).max(0.0);
+                let dy = if dx < radius { radius - (radius * radius - (radius - dx) * (radius - dx)).max(0.0).sqrt() } else { 0.0 };
+                let c = Color32::from_rgb(
+                    (46.0 + (122.0 - 46.0) * t) as u8,
+                    (140.0 + (92.0 - 140.0) * t) as u8,
+                    255,
+                );
+                ui.painter()
+                    .rect_filled(Rect::from_min_max(pos2(x0, r.min.y + dy), pos2(x1, r.max.y - dy)), 0.0, c);
+            }
+        } else {
+            ui.painter().rect_filled(r, 18.0, p.card);
+        }
+        let tile = Rect::from_min_size(pos2(r.min.x + 16.0, r.min.y + 14.0), vec2(46.0, 46.0));
+        ui.painter().rect_filled(
+            tile,
+            14.0,
+            if primary { Color32::from_rgba_unmultiplied(255, 255, 255, 56) } else { Color32::from_rgba_unmultiplied(70, 130, 255, 51) },
+        );
+        draw_icon(ui, ic, tile.center(), 22.0, if primary { Color32::WHITE } else { p.accent });
+        let tx = tile.max.x + 14.0;
+        bold_text(ui, pos2(tx, r.min.y + 26.0), Align2::LEFT_TOP, label, 16.0, if primary { Color32::WHITE } else { p.text });
+        ui.painter().text(
+            pos2(tx, r.min.y + 48.0),
+            Align2::LEFT_TOP,
+            sub,
+            font(12.0),
+            if primary { Color32::from_rgba_unmultiplied(255, 255, 255, 204) } else { Color32::from_rgb(141, 152, 179) },
+        );
+        resp.clicked()
+    };
+    if row(ui, y, "home-new", "New project", "Start with an empty composition", Ic::Plus, true) {
+        HOME_SHEET.store(1, Ordering::Relaxed);
+    }
+    y += 74.0 + 12.0;
+    if row(ui, y, "home-open", "Open project", "Continue a saved project", Ic::Open, false) {
+        HOME_SHEET.store(2, Ordering::Relaxed);
+    }
+    y += 74.0 + 12.0;
+    if row(ui, y, "home-comp", "New composition", "Set size, length and frame rate", Ic::Comp, false) {
+        let ctx = ui.ctx().clone();
+        if let Err(e) = crate::menus::invoke(app, &ctx, "app.newComp", json!({})) {
+            app.ui.status = e;
+        }
+    }
+    y += 74.0 + 6.0;
+    // Settings and Updates side by side, centred, 14dp bold under a 22dp glyph.
+    let half = (rw - 10.0) / 2.0;
+    for (i, (label, id, ic, page)) in [
+        ("Settings", "home-settings", Ic::Settings, P_SETTINGS),
+        ("Updates", "home-updates", Ic::Updates, P_UPDATES),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = Rect::from_min_size(pos2(body.min.x + m + i as f32 * (half + 10.0), y), vec2(half, 56.0));
+        let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        ui.painter().rect_filled(r, 18.0, p.card);
+        let cy = r.center().y;
+        let tw = text_w(label, 14.0);
+        draw_icon(ui, ic, pos2(r.center().x - tw * 0.5 - 14.0, cy), 20.0, p.text);
+        bold_text(ui, pos2(r.center().x - tw * 0.5 + 6.0, cy), Align2::LEFT_CENTER, label, 14.0, p.text);
+        if resp.clicked() {
+            PAGE.store(page, Ordering::Relaxed);
+        }
+    }
+    // The version line the drawing puts 26dp off the foot, and the five taps that switch the
+    // diagnostics on: the same gesture as the wide home's line, kept where the drawing puts it.
+    let foot = format!("{APP_NAME} {APP_VERSION} · built on EffectCraft");
+    let fr = Rect::from_center_size(pos2(cx, body.max.y - 26.0 - 7.0), vec2(text_w(&foot, 11.0) + 24.0, 28.0));
+    let fresp = ui.interact(fr, egui::Id::new(("nova", "home-foot")), Sense::click());
+    fresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Version")));
+    ui.painter().text(pos2(cx, body.max.y - 26.0), Align2::CENTER_BOTTOM, foot, font(11.0), Color32::from_rgb(91, 103, 132));
+    if fresp.clicked() {
+        let n = DIAG_TAPS.fetch_add(1, Ordering::Relaxed) + 1;
+        if n >= 5 {
+            DIAG_TAPS.store(0, Ordering::Relaxed);
+            if !DIAG.swap(true, Ordering::Relaxed) {
+                note("diagnostics on");
+            }
+        }
+    }
+    // The sheet: everything the drawing leaves off the home, still one tap away.
+    let sheet_mode = HOME_SHEET.load(Ordering::Relaxed);
+    if sheet_mode != 0 {
+        let h = (body.height() * 0.88).min(body.height() - 40.0);
+        let sheet = Rect::from_min_max(pos2(body.min.x, body.max.y - h), body.max);
+        let above = Rect::from_min_max(body.min, pos2(body.max.x, sheet.min.y));
+        let scrim = ui.interact(above, egui::Id::new(("nova", "homescrim")), Sense::click());
+        ui.painter().rect_filled(above, 0.0, Color32::from_black_alpha(150));
+        ui.painter().rect_filled(sheet, 24.0, Color32::from_rgb(12, 15, 21));
+        let title = if sheet_mode == 1 { "New project" } else { "Open project" };
+        bold_text(ui, pos2(sheet.min.x + 20.0, sheet.min.y + 24.0), Align2::LEFT_CENTER, title, 16.0, p.text);
+        let close = Rect::from_center_size(pos2(sheet.max.x - 26.0, sheet.min.y + 24.0), vec2(TOUCH_MIN, TOUCH_MIN));
+        let cr = ui.interact(close, egui::Id::new(("nova", "homesheet-close")), Sense::click());
+        cr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Close")));
+        let c = close.center();
+        let col = if cr.is_pointer_button_down_on() { p.text } else { p.dim };
+        for d in [-5.0_f32, 5.0] {
+            ui.painter()
+                .line_segment([pos2(c.x - 6.0, c.y + d), pos2(c.x + 6.0, c.y - d)], egui::Stroke::new(1.8, col));
+        }
+        if cr.clicked() {
+            HOME_SHEET.store(0, Ordering::Relaxed);
+        }
+        let inner = Rect::from_min_max(pos2(sheet.min.x, sheet.min.y + 44.0), pos2(sheet.max.x, sheet.max.y - 6.0));
+        if sheet_mode == 2 {
+            HOME_TPL.store(0, Ordering::Relaxed);
+        }
+        home_content(app, ui, inner, p, phone, true);
+        if scrim.clicked() {
+            HOME_SHEET.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The home screen's content: the ways to start, the templates, and the drafts you already have.
+/// On a phone this is what the New project and Open project sheets show; on a wide screen it is
+/// the home itself, in two columns.
+fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool, in_sheet: bool) {
     let _ = phone;
     let ctx = ui.ctx().clone();
     let w = (body.width() - 24.0).min(1180.0);
@@ -4277,20 +4442,26 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
     if by_name {
         recents.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     }
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("nova-home"));
+    // A salt per place it is drawn: the sheet is painted after the home in the same frame, and a
+    // shared id makes egui paint its duplicate-id banner across the screen.
+    let salt = if in_sheet { "nova-home-sheet" } else { "nova-home" };
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt(salt));
     child.set_clip_rect(area.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(&mut child, |ui| {
             let w = ui.available_width();
-            // The bar: the mark, the name, the search, and Settings.
+            // The bar: the mark, the name, the search, and Settings. Inside the sheet the sheet's
+            // own title and close button carry that, so only the search is drawn.
             let (hr, _) = ui.allocate_exact_size(vec2(w, 54.0), Sense::hover());
-            logo_mark(ui, pos2(hr.min.x + 18.0, hr.center().y), 32.0, p);
-            ui.painter().text(pos2(hr.min.x + 44.0, hr.center().y), Align2::LEFT_CENTER, APP_NAME, font(20.0), p.text);
             let gear = Rect::from_min_size(pos2(hr.max.x - 46.0, hr.center().y - 23.0), vec2(46.0, 46.0));
-            if icon_btn(ui, "home-settings", gear, "Settings", Ic::Settings, false, p) {
-                go_page = Some(P_SETTINGS);
+            if !in_sheet {
+                logo_mark(ui, pos2(hr.min.x + 18.0, hr.center().y), 32.0, p);
+                ui.painter().text(pos2(hr.min.x + 44.0, hr.center().y), Align2::LEFT_CENTER, APP_NAME, font(20.0), p.text);
+                if icon_btn(ui, "home-settings", gear, "Settings", Ic::Settings, false, p) {
+                    go_page = Some(P_SETTINGS);
+                }
             }
             let qid = egui::Id::new("nova-home-q");
             let mut q: String = ctx.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
@@ -4299,7 +4470,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                 let sr = Rect::from_min_size(pos2(gear.min.x - 12.0 - sw, hr.center().y - 19.0), vec2(sw, 38.0));
                 ui.painter().rect_filled(sr, 19.0, p.card);
                 draw_icon(ui, Ic::Zoom, pos2(sr.min.x + 18.0, sr.center().y), 14.0, p.dim);
-                let mut field = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink2(vec2(34.0, 6.0))).id_salt("nova-home-search"));
+                let mut field = ui.new_child(egui::UiBuilder::new().max_rect(sr.shrink2(vec2(34.0, 6.0))).id_salt(("nova-home-search", salt)));
                 let te = field.add(
                     egui::TextEdit::singleline(&mut q)
                         .hint_text("Search projects and templates")
@@ -4530,6 +4701,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                     }
                 }
             }
+            if !in_sheet {
             ui.add_space(14.0);
             let (fr, fresp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
             fresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Version")));
@@ -4549,6 +4721,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
                     }
                 }
             }
+            }
             ui.add_space(16.0);
         });
     if let Some(page) = go_page {
@@ -4561,8 +4734,9 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
             Ok(_) => {
                 app.ui.start_screen = false;
                 // Leaving the home screen ends the template browse: coming back should show the
-                // drafts, not the list the user opened once.
+                // drafts, not the list the user opened once. The sheet closes with it.
                 HOME_TPL.store(0, Ordering::Relaxed);
+                HOME_SHEET.store(0, Ordering::Relaxed);
                 PAGE.store(P_LAYERS, Ordering::Relaxed);
                 PANEL_OPEN.store(0, Ordering::Relaxed);
             }
@@ -5222,13 +5396,22 @@ mod nova_shell {
         LAYOUT.store(layout, Ordering::Relaxed);
         PAGE.store(P_PREVIEW, Ordering::Relaxed);
         SHEET.store(0, Ordering::Relaxed);
+        HOME_SHEET.store(0, Ordering::Relaxed);
+        HOME_TPL.store(0, Ordering::Relaxed);
         PANEL_OPEN.store(0, Ordering::Relaxed);
         FULL_TL.store(0, Ordering::Relaxed);
         let mut hz = app(w, h);
         hz.state_mut().ui.start_screen = true;
         hz.run_steps(4);
         shot(&mut hz, &format!("{tag}-home"));
-        for l in ["Start blank", "From template", "Import media", "Open project", "Settings"] {
+        // A phone portrait opens on the drawing's home; the wide layouts keep the two-column home.
+        let drawing_home = layout == 1 && w < 700.0;
+        let home_labels: &[&str] = if drawing_home {
+            &["New project", "Open project", "New composition", "Settings", "Updates"]
+        } else {
+            &["Start blank", "From template", "Import media", "Open project", "Settings"]
+        };
+        for l in home_labels {
             assert!(has(&hz, l), "home button missing: {l}");
         }
         let settings_nodes = hz.query_all_by_label("nova:Settings").count();
@@ -5495,6 +5678,8 @@ mod nova_shell {
         LAYOUT.store(1, Ordering::Relaxed);
         PAGE.store(P_PREVIEW, Ordering::Relaxed);
         SHEET.store(0, Ordering::Relaxed);
+        HOME_SHEET.store(0, Ordering::Relaxed);
+        HOME_TPL.store(0, Ordering::Relaxed);
         let mut hz = app(412.0, 892.0);
         // Save the demo project once so the recent list has a real entry.
         let dir = std::env::temp_dir().join("nova-home-test");
@@ -5507,6 +5692,12 @@ mod nova_shell {
         hz.state_mut().ui.start_screen = true;
         hz.run_steps(4);
         shot(&mut hz, "phone-home");
+        // The drawing's home is the four rows only: the drafts, the aspect ratio and the templates
+        // are inside the New project sheet, which is one tap from the first row.
+        assert!(hz.query_by_label("nova:New project").is_some(), "the home has no New project row");
+        click(&mut hz, "New project");
+        hz.run_steps(4);
+        shot(&mut hz, "phone-home-new-sheet");
         assert!(hz.query_by_label_contains("nova:Recent: Nova Demo").is_some(), "the saved project is not in the recent list");
         // The left card shows three; From template opens the rest in the right column.
         click(&mut hz, "From template");
@@ -5522,6 +5713,9 @@ mod nova_shell {
         shot(&mut hz, "phone-home-template-opened");
         // Back home, the recent row reopens the saved project.
         hz.state_mut().ui.start_screen = true;
+        HOME_SHEET.store(0, Ordering::Relaxed);
+        hz.run_steps(4);
+        click(&mut hz, "Open project");
         hz.run_steps(4);
         click(&mut hz, "Recent: Nova Demo");
         assert!(!hz.state().ui.start_screen, "the recent row did not open the project");
