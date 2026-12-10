@@ -830,7 +830,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
     let head_h = if look == Look::Phone && full.width() > full.height() * 1.05 { 48.0 } else { HEADER_H };
     // A tablet in landscape keeps the drawing's left rail: the bar starts where the rail ends, so
     // the rail runs the full height of the window instead of stopping under the bar.
-    let rail_cols = look == Look::Tablet && full.width() >= 700.0 && full.width() > full.height();
+    let rail_cols = look == Look::Tablet && full.width() >= 700.0;
     let head_area = if rail_cols {
         Rect::from_min_max(pos2(full.min.x + 92.0, full.min.y), full.max)
     } else {
