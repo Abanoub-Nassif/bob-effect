@@ -205,6 +205,9 @@ struct Pal {
 // shell shows through, against our (10,12,17). The picture area stays darker because that is
 // the comp's own background, not the shell's.
 const C_BG: Color32 = Color32::from_rgb(11, 14, 20);
+/// The drawing's accent gradient stops, #2e8cff to #7a5cff.
+const C_G0: Color32 = Color32::from_rgb(46, 140, 255);
+const C_G1: Color32 = Color32::from_rgb(122, 92, 255);
 const C_PANEL: Color32 = Color32::from_rgb(18, 21, 29);
 const C_PANEL2: Color32 = Color32::from_rgb(23, 27, 37);
 const C_EDGE: Color32 = Color32::from_rgb(36, 42, 56);
@@ -645,6 +648,35 @@ fn bob_mark_texture(ctx: &egui::Context) -> egui::TextureHandle {
     let tex = ctx.load_texture("nova-bob-mark", ci, egui::TextureOptions::LINEAR);
     ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
     tex
+}
+
+/// The drawing's accent gradient (135deg, #2e8cff to #7a5cff) inside a rounded rect. egui paints
+/// a gradient as plain rects, so the shape comes from a rounded rect in the first colour and the
+/// middle is a strip gradient between the two; only the two ends keep a solid colour, and they
+/// are the gradient's own ends, so the join is invisible.
+fn grad_rect(ui: &Ui, r: Rect, radius: f32, c0: Color32, c1: Color32) {
+    let p = ui.painter();
+    let rad = radius.round().clamp(0.0, 255.0) as u8;
+    p.rect_filled(r, radius, c0);
+    let left = Rect::from_min_max(r.min, pos2(r.min.x + radius, r.max.y));
+    p.rect_filled(left, egui::CornerRadius { nw: rad, ne: 0, sw: rad, se: 0 }, c0);
+    let right = Rect::from_min_max(pos2(r.max.x - radius, r.min.y), r.max);
+    p.rect_filled(right, egui::CornerRadius { nw: 0, ne: rad, sw: 0, se: rad }, c1);
+    let mid = Rect::from_min_max(pos2(r.min.x + radius, r.min.y), pos2(r.max.x - radius, r.max.y));
+    if mid.width() <= 1.0 {
+        return;
+    }
+    let steps = 64;
+    for k in 0..steps {
+        let t0 = k as f32 / steps as f32;
+        let t1 = (k + 1) as f32 / steps as f32;
+        let t = (t0 + t1) * 0.5;
+        let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
+        let c = Color32::from_rgb(mix(c0.r(), c1.r()), mix(c0.g(), c1.g()), mix(c0.b(), c1.b()));
+        let x0 = mid.min.x + mid.width() * t0;
+        let x1 = mid.min.x + mid.width() * t1;
+        p.rect_filled(Rect::from_min_max(pos2(x0, mid.min.y), pos2(x1, mid.max.y)), 0.0, c);
+    }
 }
 
 fn logo_mark(ui: &Ui, c: egui::Pos2, size: f32, _p: &Pal) {
@@ -4279,12 +4311,14 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
     let cx = body.center().x;
     // .top: 56dp, the 30dp mark 14dp in, the 18dp name 10dp after it.
     let top = Rect::from_min_size(body.min, vec2(w, 56.0));
-    logo_mark(ui, pos2(top.min.x + 29.0, top.center().y), 30.0, p);
+    let tile = Rect::from_center_size(pos2(top.min.x + 29.0, top.center().y), vec2(30.0, 30.0));
+    grad_rect(ui, tile, 9.0, C_G0, C_G1);
+    bold_text(ui, tile.center(), Align2::CENTER_CENTER, "B", 17.0, Color32::WHITE);
     bold_text(ui, pos2(top.min.x + 54.0, top.center().y), Align2::LEFT_CENTER, APP_NAME, 18.0, p.text);
     // The 84dp mark, then the promise, on the drawing's own steps: 36, 18, 6, 34.
     let mut y = top.max.y + 36.0;
     let mark = Rect::from_center_size(pos2(cx, y + 42.0), vec2(84.0, 84.0));
-    ui.painter().rect_filled(mark, 24.0, p.accent);
+    grad_rect(ui, mark, 24.0, C_G0, C_G1);
     bold_text(ui, mark.center(), Align2::CENTER_CENTER, "B", 48.0, Color32::WHITE);
     y += 84.0 + 18.0;
     bold_text(ui, pos2(cx, y), Align2::CENTER_TOP, "Make motion graphics", 26.0, p.text);
@@ -4300,25 +4334,8 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         let resp = ui.interact(r, egui::Id::new(("nova", id)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
         if primary {
-            // .row.prim is the accent gradient (135deg, #2e8cff to #7a5cff) with an 18dp radius.
-            // The gradient is painted in vertical slices, and the slices near either end give back
-            // the corner the radius would have cut.
-            let radius = 18.0_f32;
-            let steps = 40;
-            for k in 0..steps {
-                let t = k as f32 / steps as f32;
-                let x0 = r.min.x + r.width() * t;
-                let x1 = r.min.x + r.width() * (t + 1.0 / steps as f32);
-                let dx = (x0 - r.min.x).min(r.max.x - x1).max(0.0);
-                let dy = if dx < radius { radius - (radius * radius - (radius - dx) * (radius - dx)).max(0.0).sqrt() } else { 0.0 };
-                let c = Color32::from_rgb(
-                    (46.0 + (122.0 - 46.0) * t) as u8,
-                    (140.0 + (92.0 - 140.0) * t) as u8,
-                    255,
-                );
-                ui.painter()
-                    .rect_filled(Rect::from_min_max(pos2(x0, r.min.y + dy), pos2(x1, r.max.y - dy)), 0.0, c);
-            }
+            // .row.prim is the accent gradient with an 18dp radius.
+            grad_rect(ui, r, 18.0, C_G0, C_G1);
         } else {
             ui.painter().rect_filled(r, 18.0, p.card);
         }
@@ -4445,6 +4462,23 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
     // A salt per place it is drawn: the sheet is painted after the home in the same frame, and a
     // shared id makes egui paint its duplicate-id banner across the screen.
     let salt = if in_sheet { "nova-home-sheet" } else { "nova-home" };
+    // tap() with an id that carries the place it is drawn: the sheet draws this content a second
+    // time in the same frame, and two widgets sharing one id make egui paint its duplicate banner.
+    let htap = |ui: &mut Ui, id: &str, r: Rect, label: &str, on: bool, p: &Pal, size: f32| -> bool {
+        let resp = ui.interact(r, egui::Id::new((salt, id)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+        let fill = if on {
+            p.accent.gamma_multiply(0.30)
+        } else if resp.hovered() || resp.is_pointer_button_down_on() {
+            p.line
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(r.shrink(2.0), 10.0, fill);
+        let col = if on { p.accent } else { p.text };
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font(size), col);
+        resp.clicked()
+    };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt(salt));
     child.set_clip_rect(area.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical()
@@ -4502,7 +4536,10 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             let count = if tpl_view { templates.len() } else { drafts.len() };
             let rows_n = (count + cols - 1) / cols.max(1);
             let grid_h = rows_n as f32 * 108.0;
-            let left_h: f32 = 132.0 + 10.0 + 86.0 + 10.0 + 124.0;
+            // Inside the sheet the card drops its own header: the sheet is already called New
+            // project, and the drawing's card starts at the aspect ratio.
+            let card_h: f32 = if in_sheet { 98.0 } else { 132.0 };
+            let left_h: f32 = card_h + 10.0 + 86.0 + 10.0 + 124.0;
             let right_h = 36.0 + grid_h.max(64.0);
             let body_h = if wide { left_h.max(right_h) } else { left_h + 14.0 + right_h };
             let (rowr, _) = ui.allocate_exact_size(vec2(w, body_h), Sense::hover());
@@ -4511,19 +4548,23 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             let mut ly = rowr.min.y;
 
             // New project: a shape, then blank or from a template.
-            let np = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 132.0));
+            let np = Rect::from_min_size(pos2(lx, ly), vec2(left_w, card_h));
             ui.painter().rect_filled(np, 16.0, p.card);
-            let plus = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 14.0), vec2(32.0, 32.0));
-            ui.painter().rect_filled(plus, 11.0, p.accent);
-            draw_icon(ui, Ic::Plus, plus.center(), 17.0, Color32::WHITE);
-            ui.painter().text(pos2(plus.max.x + 10.0, plus.center().y), Align2::LEFT_CENTER, "New project", font(15.0), p.text);
-            ui.painter().text(pos2(np.min.x + 14.0, np.min.y + 56.0), Align2::LEFT_TOP, "ASPECT RATIO", font(T_LABEL), p.dim);
+            // 34dp of header on the wide home, none inside the sheet.
+            let hdr = card_h - 98.0;
+            if !in_sheet {
+                let plus = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 14.0), vec2(32.0, 32.0));
+                ui.painter().rect_filled(plus, 11.0, p.accent);
+                draw_icon(ui, Ic::Plus, plus.center(), 17.0, Color32::WHITE);
+                ui.painter().text(pos2(plus.max.x + 10.0, plus.center().y), Align2::LEFT_CENTER, "New project", font(15.0), p.text);
+            }
+            ui.painter().text(pos2(np.min.x + 14.0, np.min.y + 22.0 + hdr), Align2::LEFT_TOP, "ASPECT RATIO", font(T_LABEL), p.dim);
             let cur = (HOME_ASPECT.load(Ordering::Relaxed) as usize).min(ASPECTS.len() - 1);
             let chip_w = (np.width() - 28.0 - 18.0) / 4.0;
             for (i, (label, _cw, _ch)) in ASPECTS.iter().enumerate() {
-                let cr = Rect::from_min_size(pos2(np.min.x + 14.0 + i as f32 * (chip_w + 6.0), np.min.y + 70.0), vec2(chip_w, 26.0));
+                let cr = Rect::from_min_size(pos2(np.min.x + 14.0 + i as f32 * (chip_w + 6.0), np.min.y + 36.0 + hdr), vec2(chip_w, 26.0));
                 let on = i == cur;
-                let resp = ui.interact(cr, egui::Id::new(("nova-aspect", i)), Sense::click());
+                let resp = ui.interact(cr, egui::Id::new((salt, "aspect", i)), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Aspect {label}"))));
                 ui.painter().rect_filled(cr, 9.0, if on { p.accent.gamma_multiply(0.26) } else { p.bg });
                 ui.painter().text(cr.center(), Align2::CENTER_CENTER, *label, font(T_BODY), if on { p.accent } else { p.text });
@@ -4532,8 +4573,8 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                 }
             }
             let bw = (np.width() - 28.0 - 8.0) * 0.5;
-            let sb = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 102.0), vec2(bw, 28.0));
-            let resp = ui.interact(sb, egui::Id::new("nova-start-blank"), Sense::click());
+            let sb = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 68.0 + hdr), vec2(bw, 28.0));
+            let resp = ui.interact(sb, egui::Id::new((salt, "start-blank")), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Start blank")));
             ui.painter().rect_filled(sb, 10.0, p.accent);
             ui.painter().text(sb.center(), Align2::CENTER_CENTER, "Start blank", font(T_STRONG), Color32::WHITE);
@@ -4542,14 +4583,14 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                 act = Some(("comp.new", json!({"width": cw, "height": ch, "duration": 10, "name": "Untitled"})));
             }
             let tb = Rect::from_min_size(pos2(sb.max.x + 8.0, sb.min.y), vec2(bw, 28.0));
-            let resp = ui.interact(tb, egui::Id::new("nova-from-template"), Sense::click());
+            let resp = ui.interact(tb, egui::Id::new((salt, "from-template")), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("From template")));
             ui.painter().rect_filled(tb, 10.0, p.bg);
             ui.painter().text(tb.center(), Align2::CENTER_CENTER, "From template", font(T_BODY), p.text);
             if resp.clicked() {
                 HOME_TPL.store(1, Ordering::Relaxed);
             }
-            ly += 132.0 + 10.0;
+            ly += card_h + 10.0;
 
             // Import media.
             let im = Rect::from_min_size(pos2(lx, ly), vec2(left_w, 86.0));
@@ -4561,7 +4602,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             ui.painter().text(pos2(ir.max.x + 10.0, im.min.y + 36.0), Align2::LEFT_TOP, "Photos, video or audio, several at once", font(T_LABEL), p.dim);
             // The whole card is the button: its title already says Import media, so a second
             // label under it drew the same two words twice, and the card is a bigger target.
-            let imp = ui.interact(im, egui::Id::new(("nova", "home-import")), Sense::click());
+            let imp = ui.interact(im, egui::Id::new((salt, "home-import")), Sense::click());
             imp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Import media")));
             if imp.clicked() {
                 note("tap Import media");
@@ -4574,7 +4615,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             ui.painter().rect_filled(tp, 16.0, p.card);
             ui.painter().text(pos2(tp.min.x + 14.0, tp.min.y + 12.0), Align2::LEFT_TOP, "Templates", font(14.0), p.text);
             let all_r = Rect::from_min_size(pos2(tp.max.x - 74.0, tp.min.y + 6.0), vec2(64.0, 26.0));
-            if tap(ui, "home-see-all", all_r, "All templates", false, p, T_LABEL) {
+            if htap(ui, "home-see-all", all_r, "All templates", false, p, T_LABEL) {
                 HOME_TPL.store(1, Ordering::Relaxed);
             }
             let tw = (tp.width() - 28.0 - 12.0) / 3.0;
@@ -4591,7 +4632,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             }
             for (i, t) in templates.iter().take(if tpl_view { 0 } else { 3 }).enumerate() {
                 let cr = Rect::from_min_size(pos2(tp.min.x + 14.0 + i as f32 * (tw + 6.0), tp.min.y + 34.0), vec2(tw, 78.0));
-                let resp = ui.interact(cr, egui::Id::new(("nova-home-tpl", &t.id)), Sense::click());
+                let resp = ui.interact(cr, egui::Id::new((salt, "home-tpl", &t.id)), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
                 let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 52.0));
                 match tpl_thumb(app, &ctx, &t.id) {
@@ -4625,7 +4666,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                 ui.painter().text(pos2(sx, hdr.center().y), Align2::LEFT_CENTER, fit_text(&sub, hdr.max.x - sx - 200.0, T_LABEL), font(T_LABEL), p.dim);
             }
             let open_r = Rect::from_min_size(pos2(hdr.max.x - 92.0, hdr.center().y - 15.0), vec2(92.0, 30.0));
-            if tap(ui, "home-open", open_r, "Open project", false, p, T_BODY) {
+            if htap(ui, "home-open", open_r, "Open project", false, p, T_BODY) {
                 act = Some(("file.open", json!({})));
             }
             if right_w > 470.0 {
@@ -4637,7 +4678,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                 } else {
                     "Sort: last edited"
                 };
-                if tap(ui, "home-sort", sort_r, label, false, p, T_LABEL) {
+                if htap(ui, "home-sort", sort_r, label, false, p, T_LABEL) {
                     if tpl_view {
                         HOME_TPL.store(0, Ordering::Relaxed);
                     } else {
@@ -4652,7 +4693,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                         pos2(rx + (i % cols) as f32 * (card_w + 10.0), gy + (i / cols) as f32 * 108.0),
                         vec2(card_w, 100.0),
                     );
-                    let resp = ui.interact(cr, egui::Id::new(("nova-home-tplc", &t.id)), Sense::click());
+                    let resp = ui.interact(cr, egui::Id::new((salt, "home-tplc", &t.id)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Template: {}", t.name))));
                     ui.painter().rect_filled(cr, 14.0, p.card);
                     let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 62.0));
@@ -4685,7 +4726,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                         pos2(rx + (i % cols) as f32 * (card_w + 10.0), gy + (i / cols) as f32 * 108.0),
                         vec2(card_w, 100.0),
                     );
-                    let resp = ui.interact(cr, egui::Id::new(("nova-draft", e.index)), Sense::click());
+                    let resp = ui.interact(cr, egui::Id::new((salt, "draft", e.index)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Recent: {}", e.name))));
                     ui.painter().rect_filled(cr, 14.0, p.card);
                     let thumb = Rect::from_min_size(cr.min, vec2(cr.width(), 62.0));
@@ -4701,26 +4742,27 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                     }
                 }
             }
+            // The wide home keeps its own footer; inside the sheet the sheet's title is enough.
             if !in_sheet {
-            ui.add_space(14.0);
-            let (fr, fresp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
-            fresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Version")));
-            let mut line = format!("{APP_NAME} {APP_VERSION} · free · no account");
-            if diag_on() {
-                line.push_str(" · diagnostics on");
-            }
-            ui.painter().text(pos2(fr.min.x + 2.0, fr.min.y + 6.0), Align2::LEFT_TOP, line, font(T_LABEL), p.dim);
-            // Five taps here switch the diagnostics on. They are not a setting to browse: the line
-            // keeps saying the version, and only then says so out loud.
-            if fresp.clicked() {
-                let n = DIAG_TAPS.fetch_add(1, Ordering::Relaxed) + 1;
-                if n >= 5 {
-                    DIAG_TAPS.store(0, Ordering::Relaxed);
-                    if !DIAG.swap(true, Ordering::Relaxed) {
-                        note("diagnostics on");
+                ui.add_space(14.0);
+                let (fr, fresp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+                fresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Version")));
+                let mut line = format!("{APP_NAME} {APP_VERSION} · free · no account");
+                if diag_on() {
+                    line.push_str(" · diagnostics on");
+                }
+                ui.painter().text(pos2(fr.min.x + 2.0, fr.min.y + 6.0), Align2::LEFT_TOP, line, font(T_LABEL), p.dim);
+                // Five taps here switch the diagnostics on. They are not a setting to browse: the
+                // line keeps saying the version, and only then says so out loud.
+                if fresp.clicked() {
+                    let n = DIAG_TAPS.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n >= 5 {
+                        DIAG_TAPS.store(0, Ordering::Relaxed);
+                        if !DIAG.swap(true, Ordering::Relaxed) {
+                            note("diagnostics on");
+                        }
                     }
                 }
-            }
             }
             ui.add_space(16.0);
         });
@@ -5691,6 +5733,9 @@ mod nova_shell {
         }
         hz.state_mut().ui.start_screen = true;
         hz.run_steps(4);
+        // Saving the demo project left its path in the status line; the shot is of the home.
+        hz.state_mut().ui.status.clear();
+        hz.run_steps(2);
         shot(&mut hz, "phone-home");
         // The drawing's home is the four rows only: the drafts, the aspect ratio and the templates
         // are inside the New project sheet, which is one tap from the first row.
