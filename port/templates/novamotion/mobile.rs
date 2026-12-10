@@ -1354,23 +1354,34 @@ fn design_nav(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, page: u8, p: &Pal)
         ("More", P_MORE, Ic::More),
     ];
     let w = r.width() / items.len() as f32;
+    // The bar is 78dp in portrait and 52dp in landscape, so the pill and the label are measured
+    // against the bar instead of assumed: a fixed 32dp pill put the label inside the pill on the
+    // short one, which is what made the landscape labels read as doubled.
+    let short = r.height() < 64.0;
+    let label_h = 14.0_f32;
+    let top_pad = if short { 3.0 } else { 6.0 };
+    let pill_h = if short { 24.0 } else { 32.0 };
+    let glyph = if short { 17.0 } else { 20.0 };
     for (i, (label, id, ic)) in items.iter().enumerate() {
-        let cell = Rect::from_min_size(pos2(r.min.x + w * i as f32, r.min.y + 6.0), vec2(w, r.height() - 24.0));
+        let cell = Rect::from_min_size(
+            pos2(r.min.x + w * i as f32, r.min.y + top_pad),
+            vec2(w, (r.height() - top_pad - label_h).max(18.0)),
+        );
         let on = page == *id;
         let resp = ui.interact(cell, egui::Id::new(("nova", format!("nav{id}"))), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
         // The drawing's pill is 56x32 with a 16 radius, its glyph 22dp on the accent, its label
         // 11dp under it in the text colour when open and the dim one when not.
-        let pill = Rect::from_center_size(pos2(cell.center().x, cell.min.y + 16.0), vec2(56.0, 32.0));
+        let pill = Rect::from_center_size(pos2(cell.center().x, cell.center().y), vec2(56.0, pill_h));
         if on {
             ui.painter().rect_filled(pill, 16.0, p.accent.gamma_multiply(0.25));
         } else if resp.is_pointer_button_down_on() {
             ui.painter().rect_filled(pill, 16.0, p.line);
         }
-        draw_icon(ui, *ic, pill.center(), 20.0, if on { p.accent } else { p.dim });
+        draw_icon(ui, *ic, pill.center(), glyph, if on { p.accent } else { p.dim });
         ui.painter().text(
-            pos2(cell.center().x, cell.max.y - 2.0),
-            Align2::CENTER_BOTTOM,
+            pos2(cell.center().x, cell.max.y + 1.0),
+            Align2::CENTER_TOP,
             label,
             font(11.0),
             if on { p.text } else { p.dim },
@@ -2203,14 +2214,14 @@ fn switch_now(app: &EffectcraftApp, key: &str) -> bool {
 #[allow(dead_code)]
 fn tool_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     use crate::state::Tool;
-    let items: [(&str, Option<Tool>, Ic); 7] = [
+    // No "+" here: the bar already carries one, and the drawing's strip is tools only.
+    let items: [(&str, Option<Tool>, Ic); 6] = [
         ("Select", Some(Tool::Selection), Ic::Cursor),
         ("Hand", Some(Tool::Hand), Ic::Hand),
         ("Zoom", Some(Tool::Zoom), Ic::Zoom),
         ("Orbit", Some(Tool::Orbit), Ic::Orbit),
         ("Type", Some(Tool::Type), Ic::Text),
         ("More tools", None, Ic::More),
-        ("+", None, Ic::Plus),
     ];
     let bw = if r.width() < 420.0 { 34.0 } else { 48.0 };
     let n = items.len() as f32;
