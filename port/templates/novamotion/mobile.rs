@@ -938,6 +938,67 @@ fn play_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     }
 }
 
+/// The design's transport row: the play circle, the timecode, and a scrub bar that seeks. The
+/// drawing puts it in its own 42dp row under the picture (d-edit.html .tr), not over the canvas.
+fn design_transport(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
+    let ctx = ui.ctx().clone();
+    let playing = app.playback.playing;
+    let now_s = app.session.time().seconds();
+    let dur_s = app.session.active_comp().map(|c| c.duration.seconds()).unwrap_or(0.0).max(0.01);
+    let cy = r.center().y;
+    let d = 34.0_f32.min(r.height()).max(18.0);
+    let play = Rect::from_center_size(pos2(r.min.x + d * 0.5, cy), vec2(d, d));
+    let label = if playing { "Pause" } else { "Play" };
+    let resp = ui.interact(
+        Rect::from_center_size(play.center(), vec2(TOUCH_MIN, TOUCH_MIN)),
+        egui::Id::new(("nova", "play")),
+        Sense::click(),
+    );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(label)));
+    let fill = if resp.is_pointer_button_down_on() { p.accent.gamma_multiply(0.82) } else { p.accent };
+    ui.painter().circle_filled(play.center(), d * 0.5, fill);
+    if playing {
+        for dx in [-2.5_f32, 2.5] {
+            ui.painter()
+                .rect_filled(Rect::from_center_size(play.center() + vec2(dx, 0.0), vec2(2.0, 8.0)), 1.0, Color32::WHITE);
+        }
+    } else {
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![play.center() + vec2(-2.5, -5.0), play.center() + vec2(-2.5, 5.0), play.center() + vec2(5.0, 0.0)],
+            Color32::WHITE,
+            egui::Stroke::NONE,
+        ));
+    }
+    if resp.clicked() {
+        run(app, &ctx, "playback.toggle");
+    }
+    let tc = format!("{} / {}", clock(now_s), clock(dur_s));
+    let tx = play.max.x + 10.0;
+    ui.painter().text(pos2(tx, cy), Align2::LEFT_CENTER, &tc, font(12.0), p.dim);
+    // The scrub: a 6dp track with an 18dp white knob, and a 28dp band that answers a drag.
+    let sx = (tx + 118.0).min(r.max.x - 60.0);
+    let track = Rect::from_min_max(pos2(sx, cy - 3.0), pos2(r.max.x, cy + 3.0));
+    if track.width() > 40.0 {
+        ui.painter().rect_filled(track, 3.0, Color32::from_rgb(28, 35, 56));
+        let f = (now_s / dur_s).clamp(0.0, 1.0) as f32;
+        ui.painter().rect_filled(
+            Rect::from_min_size(track.min, vec2(track.width() * f, track.height())),
+            3.0,
+            p.accent,
+        );
+        ui.painter().circle_filled(pos2(track.min.x + track.width() * f, cy), 9.0, Color32::WHITE);
+        let band = Rect::from_min_max(pos2(track.min.x, cy - 14.0), pos2(track.max.x, cy + 14.0));
+        let sr = ui.interact(band, egui::Id::new(("nova", "scrub")), Sense::click_and_drag());
+        sr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y("Scrub")));
+        if (sr.dragged() || sr.clicked())
+            && let Some(pos) = sr.interact_pointer_pos()
+        {
+            let t = ((pos.x - track.min.x) / track.width()).clamp(0.0, 1.0) as f64 * dur_s;
+            app.session.set_time(effectcraft_time::Tick::from_seconds_f64(t));
+        }
+    }
+}
+
 /// The editor's left rail: the tools, and the way into the tool sheet.
 fn tool_rail(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     use crate::state::Tool;
@@ -1511,7 +1572,7 @@ fn editor(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal, 
         let rest = Rect::from_min_max(pos2(body.min.x + 4.0, head.max.y), pos2(body.max.x - 4.0, body.max.y - 4.0));
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         let (row_h, stride) = tl_metrics(rest.height(), n, if rest.height() >= 300.0 { TL_ROW_VERT } else { TL_ROW });
-        touch_timeline(app, ui, rest, p, row_h, stride);
+        touch_timeline(app, ui, rest, p, row_h, stride, None);
         return;
     }
     match look {
@@ -1553,91 +1614,50 @@ fn soft_edge(ui: &Ui, rect: Rect, fill: Color32) {
 /// sheet with the tab strip at its foot. The sheet takes height from the bottom and the frame
 /// keeps its whole shape above it, so the sheet never covers the picture.
 fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal) {
-    let open = PANEL_OPEN.load(Ordering::Relaxed) == 1;
     let w = body.width();
     let h = body.height();
-    let strip_h = NAV_H;
-    let tl_h = TL_H.min((h * 0.34).max(88.0));
-    let stage_w = (w - 24.0).max(80.0);
+    let pad = 12.0;
+    let avail = (h - NAV_H).max(120.0);
+    // The drawing's stack for a 360x800 phone, top to bottom: a 196dp picture card, a 42dp
+    // transport row, a 152dp timeline card, the panel, and the 78dp bar. A shorter window takes
+    // the room off the picture and then the timeline, never off the panel's controls.
+    let card_h = 196.0_f32.min((avail * 0.36).max(96.0));
+    let tr_h = 42.0_f32;
+    let tl_h = 152.0_f32.min((avail - card_h - tr_h - 150.0).max(88.0));
+    let card = Rect::from_min_size(pos2(body.min.x + pad, body.min.y + 2.0), vec2(w - pad * 2.0, card_h));
+    ui.painter().rect_filled(card, 16.0, Color32::from_rgb(5, 7, 13));
+    // The picture keeps the comp's own shape inside the card, centred.
     let ratio = comp_ratio(app);
-    // The picture is sized first, at its full width for the screen, and the sheet takes what is
-    // left above the strip. A tall sheet never squeezes the frame.
-    let frame_h = (stage_w.min(FRAME_W) / ratio).max(18.0);
-    let sheet_min = if open {
-        let want: f32 = match page {
-            P_EDIT => 500.0,
-            P_EFFECTS | P_MEDIA => 420.0,
-            P_MORE => 400.0,
-            P_CLIP => 240.0,
-            _ => 300.0,
-        };
-        // A short window (the keyboard is up) keeps at least half of it for the sheet, so the page
-        // and the field being typed into stay on screen instead of shrinking to a sliver.
-        // Measured off r7-02: the drawing's sheet is 356dp tall (top at 488), not 360. The floor
-        // is what caps the card at 226 instead of the drawing's 226.5 and holds the picture 6px
-        // narrower than the drawing's 758.
-        let floor = (h * 0.5).min(356.0);
-        want.min((h - tl_h - 8.0 - TRANSPORT_P - 6.0 - frame_h - 12.0).max(floor))
-    } else {
-        strip_h
-    };
-    // Measured off r7-02 and checked against the 412-wide dump: the drawing's card is 758x453px
-    // (379x226.5dp, the same 1.67 shape as the landscape frame), sits 10dp under the body top and
-    // ends 2.5dp above the band. The old line reserved 8 + 44 + 6dp below the card for the
-    // transport, which straddles the band's top and overlaps the card in the drawing, and that
-    // reserve is what held the card at 322x176.5.
-    let room = (h - tl_h - sheet_min - 12.5).max(48.0);
-    // The preview card: 374 x 205 with a 12dp radius and the picture 295 x 158 inside it. A
-    // narrower screen scales both together and a short window shrinks the card, never the ratio.
-    let mut card_w = (w - 12.0).min(379.0);
-    let mut card_h = card_w * 226.5 / 379.0;
-    if card_h > room {
-        card_h = room;
-        card_w = card_h * 379.0 / 226.5;
+    let mut fh = (card.height() - 16.0).max(18.0);
+    let mut fw = fh * ratio;
+    if fw > card.width() - 16.0 {
+        fw = (card.width() - 16.0).max(18.0);
+        fh = fw / ratio;
     }
-    // Measured off r7-02: the drawing's picture starts at y=116px (58dp). The body itself starts
-    // 20dp down the window, so the card's 38dp offset is what puts the picture on 58; 56dp put it
-    // 20dp low and dragged the sheet from 488 to 508 with it.
-    let card = Rect::from_min_size(pos2(body.min.x + (w - card_w) * 0.5, body.min.y + 10.0), vec2(card_w, card_h));
-    ui.painter().rect_filled(card, 12.0, p.card);
-    // Measured off r7-02: the drawing's picture runs 740 x 401 px (370 x 200 dp) inside the 748 px
-    // card, so it is inset 2dp, not the 295/374 (79%) the card was giving it.
-    let frame = card.shrink(2.0);
+    let frame = Rect::from_center_size(card.center(), vec2(fw, fh));
     let viewer = panels::viewers::active_panel(app);
     panel(app, ui, viewer, frame);
     if GRID.load(Ordering::Relaxed) == 1 {
         draw_guides(ui, frame);
     }
-    // Measured off r7-02: the drawing's band starts at y=573 (286.5dp), 29.5dp under the card's
-    // foot, and runs to the sheet's top at 976 (488dp). So it is 201.5dp tall and its play row is
-    // the band's first row, inside it, the way the landscape band has it.
-    let tl_top = card.max.y + 2.5;
-    // Closed, the sheet is only its 48dp strip: the band takes the rest of the window instead of
-    // leaving a dead block between the timeline and the strip.
-    let tl_bot = if open {
-        (tl_top + tl_h).min(body.max.y - strip_h - 40.0).max(tl_top + 60.0)
-    } else {
-        (body.max.y - strip_h).max(tl_top + 60.0)
-    };
-    let band = Rect::from_min_max(pos2(body.min.x, tl_top), pos2(body.max.x, tl_bot));
-    // Measured off r7-02: the portrait transport sits ABOVE the band, straddling its top edge (the
-    // drawing's play row runs 261-306dp against a band top of 286.5), not inside it. Having it
-    // inside pushed the layer rows 31.5dp down the band, which is what the portrait diff was.
-    let transport = Rect::from_min_size(
-        pos2(band.min.x + 11.0, band.min.y - TRANSPORT_P + 20.0),
-        vec2(band.width() - 11.0, TRANSPORT_P),
-    );
-    play_row(app, ui, transport, p);
-    // Measured off r7-02: the drawing's first layer row is 46.5dp under the band top, so the
-    // ruler and rows block starts 12.5dp into the band. Names and bars share TL_RULER + TL_GAP
-    // from there, which keeps the two columns on the same rows.
-    let tracks = Rect::from_min_max(pos2(band.min.x, band.min.y + 12.5), band.max);
-    let rows_top = TL_RULER + TL_GAP;
+    // The transport is its own row under the picture, as drawn.
+    let tr = Rect::from_min_size(pos2(body.min.x + 16.0, card.max.y + 4.0), vec2(w - 32.0, tr_h - 4.0));
+    design_transport(app, ui, tr, p);
+    // The timeline is a card with the ruler at its top and one coloured clip per layer, and its
+    // clips carry their names: the portrait drawing has no separate layers column.
+    let tl = Rect::from_min_size(pos2(body.min.x + pad, tr.max.y + 4.0), vec2(w - pad * 2.0, tl_h));
+    let tl_bg = Color32::from_rgb(15, 20, 36);
+    ui.painter().rect_filled(tl, 14.0, tl_bg);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
-    let (row_h, stride) = tl_metrics(tracks.height(), n, TL_ROW);
-    layers_column(app, ui, Rect::from_min_max(tracks.min, pos2(tracks.min.x + LAYERCOL_P, tracks.max.y)), p, rows_top, row_h, stride);
-    touch_timeline(app, ui, Rect::from_min_max(pos2(tracks.min.x + LAYERCOL_P, tracks.min.y), tracks.max), p, row_h, stride);
-    let sheet = Rect::from_min_max(pos2(body.min.x, band.max.y), body.max);
+    let (row_h, stride) = tl_metrics((tl.height() - 3.0) - TL_RULER, n, TL_ROW);
+    touch_timeline(app, ui, tl.shrink(1.5), p, row_h, stride, Some(tl_bg));
+    ui.painter().rect_stroke(
+        tl,
+        14.0,
+        egui::Stroke::new(1.0, Color32::from_rgb(28, 35, 56)),
+        egui::StrokeKind::Inside,
+    );
+    let sheet = Rect::from_min_max(pos2(body.min.x, tl.max.y + 6.0), body.max);
     portrait_sheet(app, ui, sheet, page, p);
 }
 
@@ -1868,7 +1888,7 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
         let tracks = Rect::from_min_max(pos2(band.min.x, band.min.y + TRANSPORT_H), band.max);
         let (row_h, stride) = tl_metrics(tracks.height(), n, TL_ROW);
         layers_column(app, ui, Rect::from_min_max(tracks.min, pos2(tracks.min.x + LAYERCOL_L, tracks.max.y)), p, rows_top, row_h, stride);
-        touch_timeline(app, ui, Rect::from_min_max(pos2(tracks.min.x + LAYERCOL_L, tracks.min.y), tracks.max), p, row_h, stride);
+        touch_timeline(app, ui, Rect::from_min_max(pos2(tracks.min.x + LAYERCOL_L, tracks.min.y), tracks.max), p, row_h, stride, None);
     } else {
         let transport = Rect::from_min_size(pos2(frame.min.x, frame.max.y + 6.0), vec2(frame.width(), TRANSPORT_H));
         play_row(app, ui, transport, p);
@@ -1952,7 +1972,7 @@ fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: 
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
     let (row_h, stride) = tl_metrics(band.height(), n, TL_ROW);
     layers_column(app, ui, Rect::from_min_max(band.min, pos2(band.min.x + LAYERCOL_T, band.max.y)), p, TL_RULER + TL_GAP, row_h, stride);
-    touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_T, band.min.y), band.max), p, row_h, stride);
+    touch_timeline(app, ui, Rect::from_min_max(pos2(band.min.x + LAYERCOL_T, band.min.y), band.max), p, row_h, stride, None);
 }
 
 /// The tablet's right column: the layer inspector, or the open page, in the dock beside the
@@ -2292,7 +2312,7 @@ fn timeline_block(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     let head = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
     tl_header(app, ui, head, p);
     let body = Rect::from_min_max(pos2(r.min.x + 4.0, head.max.y), pos2(r.max.x - 4.0, r.max.y - 4.0));
-    touch_timeline(app, ui, body, p, row_h, stride);
+    touch_timeline(app, ui, body, p, row_h, stride, None);
 }
 
 /// Play, the time, the layer actions, and the zoom chip.
@@ -2617,7 +2637,7 @@ fn layer_look(l: &effectcraft_engine::project::Layer) -> ((u8, u8, u8), &'static
 
 /// A drawn, touch-friendly timeline: ruler, one coloured bar per layer, a white playhead, and
 /// the selected layer's keyframes on a tablet. Pinch the ruler to zoom, tap the chip to fit.
-fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f32, stride: f32) {
+fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f32, stride: f32, bg: Option<Color32>) {
     let ctx = ui.ctx().clone();
     let (dur, rows): (f64, Vec<(u64, String, f64, f64, (u8, u8, u8))>) = match app.session.active_comp() {
         Some(c) => (
@@ -2628,7 +2648,7 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     };
     let now = app.session.time().seconds();
     let selected: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
-    ui.painter().rect_filled(r, 0.0, Color32::from_rgb(16, 19, 25));
+    ui.painter().rect_filled(r, 0.0, bg.unwrap_or(Color32::from_rgb(16, 19, 25)));
     // The drawing's ruler strip is darker than the track rows: (9,11,16) at its top rising to
     // (11,14,20) at its foot, against the rows' (16,19,25). A flat (10,12,17) is within 2 of that
     // ramp everywhere, so the ruler is painted before the ticks and the bars.
