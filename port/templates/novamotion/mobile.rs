@@ -2150,8 +2150,8 @@ fn switch_now(app: &EffectcraftApp, key: &str) -> bool {
     }
 }
 
-/// One row of tools: select, hand, zoom, orbit, type, more, and the + that adds things.
-#[allow(dead_code)]
+/// One row of tools: select, hand, zoom, orbit, type and more. The landscape and tablet strips
+/// draw it across the picture card.
 fn tool_row(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
     use crate::state::Tool;
     // No "+" here: the bar already carries one, and the drawing's strip is tools only.
