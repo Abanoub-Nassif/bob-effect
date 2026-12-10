@@ -679,6 +679,50 @@ fn grad_rect(ui: &Ui, r: Rect, radius: f32, c0: Color32, c1: Color32) {
     }
 }
 
+fn mix_col(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t) as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// The drawing's diagonal accent gradient (#2e8cff top-left to #8a5cff bottom-right) inside a
+/// rounded square. A four-vertex mesh is exact for a diagonal gradient: the two corners across the
+/// diagonal share the middle colour, so what the GPU interpolates between them is the gradient.
+/// The rounded corners are cut back in the colour behind the tile.
+fn grad_square(ui: &Ui, r: Rect, radius: f32, bg: Color32) {
+    let p = ui.painter();
+    let mid = mix_col(C_G0, C_G1, 0.5);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(r.left_top(), C_G0);
+    mesh.colored_vertex(r.right_top(), mid);
+    mesh.colored_vertex(r.right_bottom(), C_G1);
+    mesh.colored_vertex(r.left_bottom(), mid);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(egui::Shape::mesh(mesh));
+    if radius > 0.0 {
+        // Each corner: the part of its radius square that falls outside the quarter arc.
+        let n = 12;
+        let mut cut = egui::Mesh::default();
+        for (cx, cy, sx, sy) in [
+            (r.min.x, r.min.y, 1.0_f32, 1.0_f32),
+            (r.max.x, r.min.y, -1.0_f32, 1.0_f32),
+            (r.max.x, r.max.y, -1.0_f32, -1.0_f32),
+            (r.min.x, r.max.y, 1.0_f32, -1.0_f32),
+        ] {
+            let base = cut.vertices.len() as u32;
+            cut.colored_vertex(pos2(cx, cy), bg);
+            for k in 0..=n {
+                let a = (k as f32 / n as f32) * std::f32::consts::FRAC_PI_2;
+                cut.colored_vertex(pos2(cx + sx * radius * (1.0 - a.sin()), cy + sy * radius * (1.0 - a.cos())), bg);
+            }
+            for k in 0..n {
+                cut.add_triangle(base, base + 1 + k, base + 2 + k);
+            }
+        }
+        p.add(egui::Shape::mesh(cut));
+    }
+}
+
 fn logo_mark(ui: &Ui, c: egui::Pos2, size: f32, _p: &Pal) {
     let tex = bob_mark_texture(ui.ctx());
     let r = Rect::from_center_size(c, vec2(size, size));
@@ -4312,13 +4356,13 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
     // .top: 56dp, the 30dp mark 14dp in, the 18dp name 10dp after it.
     let top = Rect::from_min_size(body.min, vec2(w, 56.0));
     let tile = Rect::from_center_size(pos2(top.min.x + 29.0, top.center().y), vec2(30.0, 30.0));
-    grad_rect(ui, tile, 9.0, C_G0, C_G1);
+    grad_square(ui, tile, 9.0, p.bg);
     bold_text(ui, tile.center(), Align2::CENTER_CENTER, "B", 17.0, Color32::WHITE);
     bold_text(ui, pos2(top.min.x + 54.0, top.center().y), Align2::LEFT_CENTER, APP_NAME, 18.0, p.text);
     // The 84dp mark, then the promise, on the drawing's own steps: 36, 18, 6, 34.
     let mut y = top.max.y + 36.0;
     let mark = Rect::from_center_size(pos2(cx, y + 42.0), vec2(84.0, 84.0));
-    grad_rect(ui, mark, 24.0, C_G0, C_G1);
+    grad_square(ui, mark, 24.0, p.bg);
     bold_text(ui, mark.center(), Align2::CENTER_CENTER, "B", 48.0, Color32::WHITE);
     y += 84.0 + 18.0;
     bold_text(ui, pos2(cx, y), Align2::CENTER_TOP, "Make motion graphics", 26.0, p.text);
@@ -4488,7 +4532,8 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             let w = ui.available_width();
             // The bar: the mark, the name, the search, and Settings. Inside the sheet the sheet's
             // own title and close button carry that, so only the search is drawn.
-            let (hr, _) = ui.allocate_exact_size(vec2(w, 54.0), Sense::hover());
+            let bar_h = if in_sheet { 6.0 } else { 54.0 };
+            let (hr, _) = ui.allocate_exact_size(vec2(w, bar_h), Sense::hover());
             let gear = Rect::from_min_size(pos2(hr.max.x - 46.0, hr.center().y - 23.0), vec2(46.0, 46.0));
             if !in_sheet {
                 logo_mark(ui, pos2(hr.min.x + 18.0, hr.center().y), 32.0, p);
@@ -4500,7 +4545,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
             let qid = egui::Id::new("nova-home-q");
             let mut q: String = ctx.data(|d| d.get_temp::<String>(qid)).unwrap_or_default();
             let sw = (w * 0.36).clamp(150.0, 360.0);
-            if w > 470.0 {
+            if !in_sheet && w > 470.0 {
                 let sr = Rect::from_min_size(pos2(gear.min.x - 12.0 - sw, hr.center().y - 19.0), vec2(sw, 38.0));
                 ui.painter().rect_filled(sr, 19.0, p.card);
                 draw_icon(ui, Ic::Zoom, pos2(sr.min.x + 18.0, sr.center().y), 14.0, p.dim);
@@ -5441,6 +5486,8 @@ mod nova_shell {
         HOME_SHEET.store(0, Ordering::Relaxed);
         HOME_TPL.store(0, Ordering::Relaxed);
         PANEL_OPEN.store(0, Ordering::Relaxed);
+        // Another test may have switched the diagnostics on; they are not part of the look.
+        DIAG.store(false, Ordering::Relaxed);
         FULL_TL.store(0, Ordering::Relaxed);
         let mut hz = app(w, h);
         hz.state_mut().ui.start_screen = true;
@@ -5455,6 +5502,14 @@ mod nova_shell {
         };
         for l in home_labels {
             assert!(has(&hz, l), "home button missing: {l}");
+        }
+        if drawing_home {
+            // The sheet that carries the functions the drawing leaves off the home.
+            click(&mut hz, "New project");
+            hz.run_steps(4);
+            shot(&mut hz, &format!("{tag}-home-sheet"));
+            click(&mut hz, "Close");
+            hz.run_steps(3);
         }
         let settings_nodes = hz.query_all_by_label("nova:Settings").count();
         click(&mut hz, "Settings");
@@ -5723,6 +5778,11 @@ mod nova_shell {
         HOME_SHEET.store(0, Ordering::Relaxed);
         HOME_TPL.store(0, Ordering::Relaxed);
         let mut hz = app(412.0, 892.0);
+        hz.state_mut().ui.start_screen = true;
+        hz.run_steps(4);
+        // The shot is of the drawing's home, before anything is saved: a save would leave its path
+        // in the status line and in the picture.
+        shot(&mut hz, "phone-home");
         // Save the demo project once so the recent list has a real entry.
         let dir = std::env::temp_dir().join("nova-home-test");
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -5731,12 +5791,7 @@ mod nova_shell {
         if hz.state().session.prefs.recent_projects.is_empty() {
             hz.state_mut().session.prefs.push_recent(&path);
         }
-        hz.state_mut().ui.start_screen = true;
-        hz.run_steps(4);
-        // Saving the demo project left its path in the status line; the shot is of the home.
-        hz.state_mut().ui.status.clear();
         hz.run_steps(2);
-        shot(&mut hz, "phone-home");
         // The drawing's home is the four rows only: the drafts, the aspect ratio and the templates
         // are inside the New project sheet, which is one tap from the first row.
         assert!(hz.query_by_label("nova:New project").is_some(), "the home has no New project row");
