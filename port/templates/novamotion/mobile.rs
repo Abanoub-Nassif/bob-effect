@@ -2920,8 +2920,9 @@ fn big_slider(ui: &mut Ui, id: &str, r: Rect, name: &str, shown: &str, frac: f32
     let x0 = r.min.x + 20.0;
     let x1 = r.max.x - 20.0;
     let y = r.max.y - 18.0;
-    // A 48dp band behind the track: the knob is small, the target a thumb needs is not.
-    let tr = Rect::from_min_max(pos2(r.min.x, y - 24.0), pos2(r.max.x, y + 24.0));
+    // A 36dp band behind the track: the knob is small, the target a thumb needs is not, and the
+    // band stays inside the card so it never steals a tap from the row under it.
+    let tr = Rect::from_min_max(pos2(r.min.x, y - 18.0), pos2(r.max.x, y + 18.0));
     let resp = ui.interact(tr, egui::Id::new(("nova-slider", id)), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
     let f = frac.clamp(0.0, 1.0);
@@ -3027,60 +3028,37 @@ fn property_sliders(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal) {
             }
             None
         };
-        // One card for a two-number property, the way the drawing has Position and Scale: drag
-        // sideways for the first number, up and down for the second, so both stay reachable.
-        let mut row2 = |ui: &mut Ui, id: &str, name: &str, shown: String, accent: bool, v1: f64, v2: f64, lo1: f64, hi1: f64, lo2: f64, hi2: f64| -> Option<(f64, f64)> {
-            // Measured off r7-02 at the 2 px/dp both images share: the drawing's cards are 64px
-            // (32dp) with a 16px (8dp) gap on an 80px (40dp) pitch. Our 34dp card measured 68px
-            // and ate 4px of the gap; the 4dp here plus egui's 4dp item spacing makes the 40dp step.
-            let (rect, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-            ui.add_space(4.0);
-            ui.painter().rect_filled(rect, 10.0, p.card);
-            ui.painter().rect_stroke(rect, 10.0, egui::Stroke::new(1.0, Color32::from_rgb(41, 44, 54)), egui::StrokeKind::Outside);
-            let cy = rect.center().y + 0.75;
-            ui.painter().text(pos2(rect.min.x + 11.5, cy), Align2::LEFT_CENTER, name, font(11.5), Color32::from_rgb(211, 218, 232));
-            let vcol = if accent { Color32::from_rgb(191, 212, 255) } else { Color32::from_rgb(234, 240, 255) };
-            let tw = ui.painter().layout_no_wrap(shown.clone(), font(11.6), vcol).size().x;
-            let pill = Rect::from_min_size(pos2(rect.max.x - 29.0 - tw, rect.center().y - 11.5), vec2(tw + 19.0, 23.0));
-            let resp = ui.interact(pill, egui::Id::new(("nova-pill", id)), Sense::click_and_drag());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, a11y(&format!("Slider: {name}"))));
-            // The drawing tints the pill of a value the user has changed; Scale is the one it shows
-            // that way. Measured off r7-02: its fill is (29,42,72), its edge (41,74,144) and its
-            // value (191,212,255), where the plain rows take (34,38,48), (51,54,63) and near-white.
-            let base = if accent { Color32::from_rgb(29, 42, 72) } else { Color32::from_rgb(34, 38, 48) };
-            let edge = if accent { Color32::from_rgb(41, 74, 144) } else { Color32::from_rgb(51, 54, 63) };
-            ui.painter().rect_filled(pill, 10.0, if resp.hovered() { base.gamma_multiply(1.25) } else { base });
-            ui.painter().rect_stroke(pill, 10.0, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-            bold_text(&*ui, pill.center(), Align2::CENTER_CENTER, &shown, 11.6, vcol);
-            if resp.dragged() {
-                let d = resp.drag_delta();
-                let s1 = ((hi1 - lo1) / 200.0).max(0.0001);
-                let s2 = ((hi2 - lo2) / 200.0).max(0.0001);
-                return Some(((v1 + d.x as f64 * s1).clamp(lo1, hi1), (v2 - d.y as f64 * s2).clamp(lo2, hi2)));
-            }
-            None
+        // The drawing's property card: the name, the value in the accent, and a 6dp track with a
+        // 20dp knob you drag. big_slider draws exactly that; this maps its 0..1 back to the range.
+        let mut slider = |ui: &mut Ui, id: &str, name: &str, shown: String, v: f64, lo: f64, hi: f64| -> Option<f64> {
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 64.0), Sense::hover());
+            ui.add_space(6.0);
+            let frac = (((v - lo) / (hi - lo).max(1e-6)) as f32).clamp(0.0, 1.0);
+            big_slider(ui, id, rect, name, &shown, frac, p).map(|f| lo + (hi - lo) * f as f64)
         };
         if pos.len() >= 2 {
             let (x, y, z) = (pos[0], pos[1], pos.get(2).copied().unwrap_or(0.0));
-            if let Some((nx, ny)) = row2(ui, "p", "Position", format!("{x:.0} · {y:.0}"), false, x, y, 0.0, cw, 0.0, ch) {
-                edits.push(("transform/position", json!([nx, ny, z])));
+            if let Some(nx) = slider(ui, "px", "Position X", format!("{x:.0}"), x, 0.0, cw) {
+                edits.push(("transform/position", json!([nx, y, z])));
+            }
+            if let Some(ny) = slider(ui, "py", "Position Y", format!("{y:.0}"), y, 0.0, ch) {
+                edits.push(("transform/position", json!([x, ny, z])));
             }
         }
         if scale.len() >= 2 {
             let (sx, sy, sz) = (scale[0], scale[1], scale.get(2).copied().unwrap_or(100.0));
-            // The drawing writes one number when the two axes agree.
-            let shown = if (sx - sy).abs() < 0.5 { format!("{sx:.0}%") } else { format!("{sx:.0}% · {sy:.0}%") };
-            if let Some((nx, ny)) = row2(ui, "s", "Scale", shown, true, sx, sy, 0.0, 400.0, 0.0, 400.0) {
-                edits.push(("transform/scale", json!([nx, ny, sz])));
+            let _ = sy;
+            if let Some(ns) = slider(ui, "s", "Scale", format!("{sx:.0}%"), sx, 0.0, 400.0) {
+                edits.push(("transform/scale", json!([ns, ns, sz])));
             }
         }
         if let Some(&a) = rot.first()
-            && let Some(na) = row(ui, "ro", "Rotation", format!("{a:.0}\u{b0}"), a, -720.0, 720.0)
+            && let Some(na) = slider(ui, "ro", "Rotation", format!("{a:.0}\u{b0}"), a, -720.0, 720.0)
         {
             edits.push(("transform/rotation", json!(na)));
         }
         if let Some(&o) = op.first()
-            && let Some(no) = row(ui, "op", "Opacity", format!("{o:.0}%"), o, 0.0, 100.0)
+            && let Some(no) = slider(ui, "op", "Opacity", format!("{o:.0}%"), o, 0.0, 100.0)
         {
             edits.push(("transform/opacity", json!(no)));
         }
@@ -5516,7 +5494,7 @@ mod nova_shell {
         let lid = hz.state().session.state.selected_layers.first().map(|l| l.0).expect("no selected layer");
         click(&mut hz, "Edit");
         click(&mut hz, "Edit");
-        let tab = { hz.get_by_label("nova:Transform").rect() };
+        let tab = { hz.get_by_label("nova:Properties").rect() };
         let band = (tab.max.y + 6.0, 892.0 - 112.0);
         // The blending row's label carries the mode, so scroll to it by prefix.
         fn into_view_prefix(hz: &mut egui_kittest::Harness<'_, EffectcraftApp>, label: &str, band: (f32, f32)) {
@@ -5613,7 +5591,7 @@ mod nova_shell {
         shot(&mut hz, "phone-portrait-3d-layer-off");
         assert!(has(&hz, "3D layer: Off"), "the Properties panel has no 3D switch");
         // The 3D card sits under the transform rows, at the bottom of a scrolling panel.
-        let tab = { hz.get_by_label("nova:Transform").rect() };
+        let tab = { hz.get_by_label("nova:Properties").rect() };
         let band = (tab.max.y + 6.0, 892.0 - 112.0);
         into_view(&mut hz, "nova:3D layer: Off", band);
         let is_3d = |a: &EffectcraftApp| a.session.active_comp().and_then(|c| c.layers.iter().find(|l| l.id.0 == lid).map(|l| l.is_3d())).unwrap_or(false);
