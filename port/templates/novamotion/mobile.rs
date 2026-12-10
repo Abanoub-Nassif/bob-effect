@@ -5526,6 +5526,17 @@ mod nova_shell {
         assert_eq!(current_page(), P_SETTINGS, "{tag}: the gear did not open Settings; status {:?}", hz.state().ui.status);
         shot(&mut hz, &format!("{tag}-settings-home"));
         click(&mut hz, "< Back");
+        if drawing_home {
+            // The other half of that row: Updates opens its own page, and its Back returns.
+            hz.state_mut().ui.start_screen = true;
+            PAGE.store(P_PREVIEW, Ordering::Relaxed);
+            hz.run_steps(3);
+            click(&mut hz, "Updates");
+            assert_eq!(current_page(), P_UPDATES, "{tag}: the Updates row did not open Updates");
+            shot(&mut hz, &format!("{tag}-updates-home"));
+            click(&mut hz, "< Back");
+            assert!(has(&hz, "New project"), "{tag}: Back from Updates did not reach the home");
+        }
         hz.state_mut().ui.start_screen = false;
         hz.run_steps(4);
         // A tablet has no tab bar: its panels are the two columns plus the bar icons.
