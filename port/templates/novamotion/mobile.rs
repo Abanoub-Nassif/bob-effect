@@ -1595,7 +1595,7 @@ fn editor(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: &Pal, 
         let rest = Rect::from_min_max(pos2(body.min.x + 4.0, head.max.y), pos2(body.max.x - 4.0, body.max.y - 4.0));
         let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
         let (row_h, stride) = tl_metrics(rest.height(), n, if rest.height() >= 300.0 { TL_ROW_VERT } else { TL_ROW });
-        touch_timeline(app, ui, rest, p, row_h, stride, None);
+        touch_timeline(app, ui, rest, p, row_h, stride, None, 0.0);
         return;
     }
     match look {
@@ -1673,7 +1673,7 @@ fn portrait_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p
     ui.painter().rect_filled(tl, 14.0, tl_bg);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
     let (row_h, stride) = tl_metrics((tl.height() - 3.0) - TL_RULER, n, TL_ROW);
-    touch_timeline(app, ui, tl.shrink(1.5), p, row_h, stride, Some(tl_bg));
+    touch_timeline(app, ui, tl.shrink(1.5), p, row_h, stride, Some(tl_bg), 13.0);
     ui.painter().rect_stroke(
         tl,
         14.0,
@@ -1846,7 +1846,7 @@ fn landscape_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, 
     ui.painter().rect_filled(tl, 12.0, tl_bg);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
     let (row_h, stride) = tl_metrics(tl.height().max(24.0), n, 15.0);
-    touch_timeline(app, ui, tl, p, row_h, stride, Some(tl_bg));
+    touch_timeline(app, ui, tl, p, row_h, stride, Some(tl_bg), 12.0);
     ui.painter()
         .rect_stroke(tl, 12.0, egui::Stroke::new(1.0, Color32::from_rgb(28, 35, 56)), egui::StrokeKind::Inside);
     // The panel column on the right, then the named bar across the foot.
@@ -2047,7 +2047,7 @@ fn tablet_shell(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, page: u8, p: 
     ui.painter().rect_filled(tl, 12.0, tl_bg);
     let n = app.session.active_comp().map(|c| c.layers.len()).unwrap_or(0);
     let (row_h, stride) = tl_metrics(tl.height().max(24.0), n, 20.0);
-    touch_timeline(app, ui, tl, p, row_h, stride, Some(tl_bg));
+    touch_timeline(app, ui, tl, p, row_h, stride, Some(tl_bg), 12.0);
     ui.painter()
         .rect_stroke(tl, 12.0, egui::Stroke::new(1.0, Color32::from_rgb(28, 35, 56)), egui::StrokeKind::Inside);
     let panel_r = Rect::from_min_max(
@@ -2394,7 +2394,7 @@ fn timeline_block(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     let head = Rect::from_min_size(r.min, vec2(r.width(), 44.0));
     tl_header(app, ui, head, p);
     let body = Rect::from_min_max(pos2(r.min.x + 4.0, head.max.y), pos2(r.max.x - 4.0, r.max.y - 4.0));
-    touch_timeline(app, ui, body, p, row_h, stride, None);
+    touch_timeline(app, ui, body, p, row_h, stride, None, 0.0);
 }
 
 /// Play, the time, the layer actions, and the zoom chip.
@@ -2719,7 +2719,7 @@ fn layer_look(l: &effectcraft_engine::project::Layer) -> ((u8, u8, u8), &'static
 
 /// A drawn, touch-friendly timeline: ruler, one coloured bar per layer, a white playhead, and
 /// the selected layer's keyframes on a tablet. Pinch the ruler to zoom, tap the chip to fit.
-fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f32, stride: f32, bg: Option<Color32>) {
+fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h: f32, stride: f32, bg: Option<Color32>, radius: f32) {
     let ctx = ui.ctx().clone();
     let (dur, rows): (f64, Vec<(u64, String, f64, f64, (u8, u8, u8))>) = match app.session.active_comp() {
         Some(c) => (
@@ -2730,7 +2730,9 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     };
     let now = app.session.time().seconds();
     let selected: Vec<u64> = app.session.state.selected_layers.iter().map(|l| l.0).collect();
-    ui.painter().rect_filled(r, 0.0, bg.unwrap_or(Color32::from_rgb(16, 19, 25)));
+    // The drawing's timeline is a rounded card (.tl{border-radius:14px} on a phone, 12 on the
+    // wide screens): the fill carries the radius, so the card's corners stay round.
+    ui.painter().rect_filled(r, radius, bg.unwrap_or(Color32::from_rgb(16, 19, 25)));
     // The drawing's ruler strip is darker than the track rows: (9,11,16) at its top rising to
     // (11,14,20) at its foot, against the rows' (16,19,25). A flat (10,12,17) is within 2 of that
     // ramp everywhere, so the ruler is painted before the ticks and the bars.
@@ -2970,11 +2972,11 @@ fn touch_timeline(app: &mut EffectcraftApp, ui: &mut Ui, r: Rect, p: &Pal, row_h
     }
 
     let px = tx(now);
-    // The drawing's playhead is a 2dp amber line with a rounded handle at the top of the track:
-    // measured off r7-01, the handle is 16px wide (8dp) where the line is 4px (2dp).
-    ui.painter().line_segment([pos2(px, r.min.y), pos2(px, r.max.y)], egui::Stroke::new(2.0, Color32::from_rgb(255, 193, 75)));
-    let handle = Rect::from_center_size(pos2(px, r.min.y + 9.0), vec2(8.0, 18.0));
-    ui.painter().rect_filled(handle, 4.0, Color32::from_rgb(255, 193, 75));
+    // The drawing's playhead (.ph) is a 2dp white line with a 12x10 white handle at the top of
+    // the card, its bottom corners rounded: #fff on #1c2338, not the amber the older drawing had.
+    ui.painter().line_segment([pos2(px, r.min.y), pos2(px, r.max.y)], egui::Stroke::new(2.0, Color32::WHITE));
+    let handle = Rect::from_min_size(pos2(px - 6.0, r.min.y), vec2(12.0, 10.0));
+    ui.painter().rect_filled(handle, 3.0, Color32::WHITE);
 }
 
 /// The selected layer's keyframe times (its transform properties), cached for a moment so a
