@@ -6378,7 +6378,7 @@ mod nova_shell {
         eprintln!("diagnostics: on after five taps on the version line");
         // The flag is a static shared with every later test in the process: leaving it on put
         // "diagnostics on" in the footer of every home render that followed.
-        DIAG.store(0, Ordering::Relaxed);
+        DIAG.store(false, Ordering::Relaxed);
         tap_log("[dev-720x1600] diagnostics: on after five taps on the version line");
         click_if(&mut hz, "Settings");
         hz.run_steps(3);
