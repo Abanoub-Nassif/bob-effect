@@ -4462,10 +4462,11 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         }
     }
     // The sheet: everything the drawing leaves off the home, still one tap away.
-    let sheet_mode = HOME_SHEET.load(Ordering::Relaxed);
     // The phone's back key arrives as Escape (the framework turns the window's Cancel intent into
     // it). With the sheet open it closes the sheet, it does not leave the app.
-    if sheet_mode != 0 && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+    if HOME_SHEET.load(Ordering::Relaxed) != 0
+        && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
         HOME_SHEET.store(0, Ordering::Relaxed);
     }
     let sheet_mode = HOME_SHEET.load(Ordering::Relaxed);
@@ -4475,10 +4476,13 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         let above = Rect::from_min_max(body.min, pos2(body.max.x, sheet.min.y));
         let scrim = ui.interact(above, egui::Id::new(("nova", "homescrim")), Sense::click());
         ui.painter().rect_filled(above, 0.0, Color32::from_black_alpha(150));
-        ui.painter().rect_filled(sheet, 24.0, Color32::from_rgb(12, 15, 21));
+        // The drawing's sheet: #121829, a 26dp top radius, and a 42x5 grabber 14dp above the title.
+        ui.painter().rect_filled(sheet, 26.0, Color32::from_rgb(18, 24, 41));
+        let grab = Rect::from_center_size(pos2(sheet.center().x, sheet.min.y + 12.5), vec2(42.0, 5.0));
+        ui.painter().rect_filled(grab, 3.0, Color32::from_rgb(43, 52, 80));
         let title = if sheet_mode == 1 { "New project" } else { "Open project" };
-        bold_text(ui, pos2(sheet.min.x + 20.0, sheet.min.y + 24.0), Align2::LEFT_CENTER, title, 16.0, p.text);
-        let close = Rect::from_center_size(pos2(sheet.max.x - 26.0, sheet.min.y + 24.0), vec2(TOUCH_MIN, TOUCH_MIN));
+        bold_text(ui, pos2(sheet.min.x + 20.0, sheet.min.y + 40.0), Align2::LEFT_CENTER, title, 17.0, p.text);
+        let close = Rect::from_center_size(pos2(sheet.max.x - 26.0, sheet.min.y + 40.0), vec2(TOUCH_MIN, TOUCH_MIN));
         let cr = ui.interact(close, egui::Id::new(("nova", "homesheet-close")), Sense::click());
         cr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Close")));
         let c = close.center();
@@ -4490,7 +4494,7 @@ fn home(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phone: bool)
         if cr.clicked() {
             HOME_SHEET.store(0, Ordering::Relaxed);
         }
-        let inner = Rect::from_min_max(pos2(sheet.min.x, sheet.min.y + 44.0), pos2(sheet.max.x, sheet.max.y - 6.0));
+        let inner = Rect::from_min_max(pos2(sheet.min.x, sheet.min.y + 56.0), pos2(sheet.max.x, sheet.max.y - 6.0));
         if sheet_mode == 2 {
             HOME_TPL.store(0, Ordering::Relaxed);
         }
@@ -4627,7 +4631,9 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                 for (i, (label, _cw, _ch)) in ASPECTS.iter().enumerate() {
                     let cr = Rect::from_min_size(pos2(np.min.x + 14.0 + i as f32 * (chip_w + 6.0), np.min.y + 36.0 + hdr), vec2(chip_w, 26.0));
                     let on = i == cur;
-                    let resp = ui.interact(cr, egui::Id::new((salt, "aspect", i)), Sense::click());
+                    // The chip is 26dp tall; the finger gets the 44dp the guidelines ask for.
+                    let hit = Rect::from_center_size(cr.center(), vec2(cr.width(), TOUCH_MIN));
+                    let resp = ui.interact(hit, egui::Id::new((salt, "aspect", i)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y(&format!("Aspect {label}"))));
                     ui.painter().rect_filled(cr, 9.0, if on { p.accent.gamma_multiply(0.26) } else { p.bg });
                     ui.painter().text(cr.center(), Align2::CENTER_CENTER, *label, font(T_BODY), if on { p.accent } else { p.text });
@@ -4637,7 +4643,8 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                 }
                 let bw = (np.width() - 28.0 - 8.0) * 0.5;
                 let sb = Rect::from_min_size(pos2(np.min.x + 14.0, np.min.y + 68.0 + hdr), vec2(bw, 28.0));
-                let resp = ui.interact(sb, egui::Id::new((salt, "start-blank")), Sense::click());
+                let sb_hit = Rect::from_center_size(sb.center(), vec2(sb.width(), TOUCH_MIN));
+                let resp = ui.interact(sb_hit, egui::Id::new((salt, "start-blank")), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("Start blank")));
                 ui.painter().rect_filled(sb, 10.0, p.accent);
                 ui.painter().text(sb.center(), Align2::CENTER_CENTER, "Start blank", font(T_STRONG), Color32::WHITE);
@@ -4646,7 +4653,8 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                     act = Some(("comp.new", json!({"width": cw, "height": ch, "duration": 10, "name": "Untitled"})));
                 }
                 let tb = Rect::from_min_size(pos2(sb.max.x + 8.0, sb.min.y), vec2(bw, 28.0));
-                let resp = ui.interact(tb, egui::Id::new((salt, "from-template")), Sense::click());
+                let tb_hit = Rect::from_center_size(tb.center(), vec2(tb.width(), TOUCH_MIN));
+                let resp = ui.interact(tb_hit, egui::Id::new((salt, "from-template")), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y("From template")));
                 ui.painter().rect_filled(tb, 10.0, p.bg);
                 ui.painter().text(tb.center(), Align2::CENTER_CENTER, "From template", font(T_BODY), p.text);
@@ -4678,6 +4686,7 @@ fn home_content(app: &mut EffectcraftApp, ui: &mut Ui, body: Rect, p: &Pal, phon
                 ui.painter().rect_filled(tp, 16.0, p.card);
                 ui.painter().text(pos2(tp.min.x + 14.0, tp.min.y + 12.0), Align2::LEFT_TOP, "Templates", font(14.0), p.text);
                 let all_r = Rect::from_min_size(pos2(tp.max.x - 74.0, tp.min.y + 6.0), vec2(64.0, 26.0));
+                let all_r = Rect::from_center_size(all_r.center(), vec2(76.0, TOUCH_MIN));
                 if htap(ui, "home-see-all", all_r, "All templates", false, p, T_LABEL) {
                     HOME_TPL.store(1, Ordering::Relaxed);
                 }
@@ -5875,6 +5884,22 @@ mod nova_shell {
         assert!(hz.state().dialog.is_some(), "New composition opened no dialog");
         shot(&mut hz, "phone-home-new-comp");
         hz.state_mut().dialog = None;
+        // The sheet's primary button: Start blank makes a composition at the chosen aspect.
+        hz.state_mut().ui.start_screen = true;
+        HOME_SHEET.store(0, Ordering::Relaxed);
+        HOME_ASPECT.store(1, Ordering::Relaxed);
+        hz.run_steps(4);
+        click(&mut hz, "New project");
+        hz.run_steps(3);
+        click(&mut hz, "Start blank");
+        hz.run_steps(3);
+        assert!(!hz.state().ui.start_screen, "Start blank did not leave the home screen");
+        let size = {
+            let c = hz.state().session.active_comp().expect("Start blank made no composition");
+            (c.width, c.height)
+        };
+        assert_eq!(size, (1080, 1920), "Start blank ignored the 9:16 chip: {:?}", size);
+        shot(&mut hz, "phone-home-start-blank");
     }
 
     /// The whole desktop menu tree on a phone: the All commands page searches and runs any menu
